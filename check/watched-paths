@@ -1,0 +1,10 @@
+# Paseo code the plugin depends on. check/run.sh lists changes here since check/baseline.
+# Window geometry: the provider's state and context, and how layout reads the vertical bar.
+packages/app/src/window-layout/
+# The compact sidebar stays mounted, which keeps the plugin's probe running.
+packages/app/src/app/_layout.tsx
+# Sidebar header items render the plugin's component.
+packages/app/src/plugins/sidebar-items/
+packages/app/src/components/sidebar/sidebar-nav-rows.tsx
+# The workspace route's workspaceId param marks a chat screen.
+packages/app/src/app/h/[serverId]/workspace/

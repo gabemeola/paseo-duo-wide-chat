@@ -1,0 +1,36 @@
+name: Check against Paseo
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Mondays: catches a new Paseo release within a week.
+    - cron: "0 15 * * 1"
+  workflow_dispatch:
+    inputs:
+      paseo-ref:
+        description: "Paseo tag, branch or commit (default: latest release)"
+        required: false
+
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --no-audit --no-fund
+      - run: npm run typecheck
+
+  paseo:
+    # Paseo's own browser jobs pin 24.04; its Playwright can't install system deps on newer images.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: check/run.sh ${{ inputs.paseo-ref }}

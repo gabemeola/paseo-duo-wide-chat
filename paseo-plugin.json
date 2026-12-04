@@ -1,0 +1,16 @@
+{
+  "id": "duo-wide-chat",
+  "name": "Wide chat on iPhone Duo",
+  "description": "Gives the chat the full width of the iPhone Duo cover screen, with the workspace buttons back in the header.",
+  "media": [
+    "docs/chat-with-plugin.png",
+    "docs/chat-without-plugin.png",
+    "docs/header-menu.png",
+    "docs/settings-with-plugin.png",
+    "docs/sidebar-setting.png",
+    "docs/status.png"
+  ],
+  "requirements": {
+    "paseo": ">=0.19.0"
+  }
+}
