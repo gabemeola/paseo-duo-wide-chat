@@ -5,7 +5,7 @@ import { getStatus, subscribeStatus, type Status } from "./engine";
 const LABELS: Record<Status["kind"], { label: string; hint: string }> = {
   idle: {
     label: "Not running",
-    hint: "Open a chat on the cover screen. If this stays, show “Wide chat on iPhone Duo” in Settings → Sidebar.",
+    hint: "Open a chat on the cover screen. If it still says this, show “Wide chat on iPhone Duo” in Settings → Sidebar.",
   },
   searching: {
     label: "Starting",

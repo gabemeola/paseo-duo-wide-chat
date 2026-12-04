@@ -248,7 +248,7 @@ export function attach(node: unknown): Targets | null {
 }
 
 export function giveUp() {
-  if (!targets) stop("Couldn't find Paseo's window layout. This Paseo version may have changed.");
+  if (!targets) stop("Couldn't find Paseo's window layout. This Paseo version probably changed how it works.");
 }
 
 export function setCompact(value: boolean) {

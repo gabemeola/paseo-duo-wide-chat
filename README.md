@@ -8,7 +8,7 @@ Since Paseo v0.16.0, the cover screen keeps a column on the right for the iOS cl
 - The chat and composer use the full width.
 - The clock overlaps the top-right corner of the chat.
 
-Only the chat changes. Settings, the sidebar's close button and other screens keep clearing the column. Unfolded layouts don't change.
+Only the chat changes. Settings, the sidebar's close button and other screens still leave room for the clock column. Unfolded layouts stay as they are.
 
 iPhone Duo simulator, cover screen, Paseo v0.19.1:
 
