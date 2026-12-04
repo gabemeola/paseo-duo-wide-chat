@@ -20,7 +20,7 @@ iPhone Duo simulator, cover screen, Paseo v0.19.1:
 | --- | --- | --- |
 | <img src="docs/header-menu.png" width="233" alt="Workspace actions menu opened from the header button"> | <img src="docs/sidebar-setting.png" width="233" alt="Sidebar settings with the Wide chat on iPhone Duo switch"> | <img src="docs/status.png" width="233" alt="Plugin page showing the status Working"> |
 
-Background: [discussion #10015](https://github.com/getpaseo/paseo/discussions/10015) and the closed [PR #11237](https://github.com/getpaseo/paseo/pull/11237), which added the same behaviour as a setting.
+I first asked for this in [discussion #10015](https://github.com/getpaseo/paseo/discussions/10015) and sent [PR #11237](https://github.com/getpaseo/paseo/pull/11237) to add it as a setting. Paseo takes features through discussions, not pull requests, so the PR was closed and this plugin does the same job in the meantime.
 
 ## Install
 
@@ -36,6 +36,8 @@ Open Paseo on the phone and allow the plugin when asked.
 
 Hide **Wide chat on iPhone Duo** in **Settings → Sidebar**. The column comes back straight away. Show it again to turn the plugin back on.
 
+## Status
+
 The **Status** section on the plugin's page (**Settings → Plugins → Wide chat on iPhone Duo**) shows whether it's working:
 
 | Status      | Meaning                                                                                   |
@@ -45,11 +47,11 @@ The **Status** section on the plugin's page (**Settings → Plugins → Wide cha
 | Working     | It found Paseo's window layout and widens the chat on the cover screen.                    |
 | Stopped     | Something didn't match this Paseo version. The reason is shown, and the layout is restored. |
 
-Settings screens don't show the sidebar, so the plugin isn't running while you read this. **Working** means it worked earlier in this session.
+Settings screens don't show the sidebar, so the plugin pauses while you're there. **Working** means it ran on a chat earlier in this session.
 
 ## How it works
 
-Paseo has no plugin API for this, so the plugin reaches into React's tree. Expect it to break on some future Paseo release; when it does, it restores Paseo's normal layout and reports **Stopped**.
+Paseo has no plugin API for this, so the plugin reaches into React's tree. Some future Paseo release will break it. When that happens, it puts Paseo's normal layout back and reports **Stopped**.
 
 1. The plugin adds an invisible sidebar item. On iOS the compact sidebar stays mounted, so the item runs while the app is open.
 2. From that item's view, it walks up React's tree to:
@@ -57,11 +59,11 @@ Paseo has no plugin API for this, so the plugin reaches into React's tree. Expec
    - React Navigation's container, which says which screen is showing.
 3. On a workspace screen in a compact layout, it sets that state to a copy of the geometry without the trailing vertical bar. Paseo then lays out as if iOS reported no bar. On any other screen it sets the original back.
 
-It stops when:
+The plugin stops when:
 
-- it can't find either target within 30 seconds;
-- Paseo doesn't render a change it published;
-- Paseo undoes its change more than 20 times in 5 seconds;
+- it can't find both targets within 30 seconds;
+- Paseo doesn't render a layout change the plugin made;
+- Paseo undoes the plugin's change more than 20 times in 5 seconds;
 - any step throws.
 
 ## Checking a new Paseo release
@@ -75,8 +77,14 @@ check/run.sh v0.20.0  # a specific tag, branch or commit
 
 The script clones Paseo into `.cache/paseo` and does two things:
 
-1. It lists what changed since the last validated release (`check/baseline`) in the code the plugin depends on (`check/watched-paths`), plus the React, React Native and React Navigation versions. No changes there means the plugin almost certainly still works.
-2. It runs `check/duo-wide-chat.browser.test.tsx` inside that checkout, in Chromium. The test renders Paseo's real iOS `WindowLayoutProvider`, `WindowLayoutSurface` and `WindowLayoutActions` under a real React Navigation container, with only the native geometry probe stubbed. The plugin's own code then has to widen the workspace screen, restore Settings, follow fold changes, turn off cleanly, leave wide layouts alone, and do nothing when the provider is missing.
+1. It lists what changed since the last validated release (`check/baseline`) in the code the plugin depends on (`check/watched-paths`), plus the React, React Native and React Navigation versions. If nothing there changed, the plugin will very likely still work.
+2. It runs `check/duo-wide-chat.browser.test.tsx` inside that checkout, in Chromium. The test renders Paseo's real iOS `WindowLayoutProvider`, `WindowLayoutSurface` and `WindowLayoutActions` under a real React Navigation container. Only the native geometry probe is stubbed. The plugin's own code then has to:
+   - widen the workspace screen;
+   - put the column back on Settings;
+   - keep up when a fold or rotation sends new geometry;
+   - turn off cleanly;
+   - leave wide layouts alone;
+   - do nothing when Paseo's layout provider is missing.
 
 The first run installs Paseo's dependencies and downloads Chromium, which takes a few minutes. Everything goes under `.cache/`, including the browser, so your shared Playwright cache isn't touched. After that a run takes about 10 seconds. GitHub Actions runs the check weekly against the latest release, on every push, and on demand with a chosen Paseo ref.
 
@@ -87,7 +95,7 @@ What the check doesn't cover:
 - React Native's internal fiber handle on native views. The browser uses react-dom's.
 - Whether the compact sidebar still stays mounted on iOS. `_layout.tsx` is a watched path.
 
-After a Paseo update, open the Status screen on the phone to confirm.
+After a Paseo update, check the Status section on the phone to confirm.
 
 ## Development
 
