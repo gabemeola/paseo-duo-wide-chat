@@ -80,8 +80,16 @@ container.style.height = "100vh";
 document.body.appendChild(container);
 const root = createRoot(container);
 
-async function render(options: { probe?: boolean; compact?: boolean; provider?: boolean } = {}) {
-  const { probe = true, compact = true, provider = true } = options;
+interface RenderOptions {
+  probe?: boolean;
+  compact?: boolean;
+  provider?: boolean;
+  /** A new key remounts Paseo's layout provider and everything under it. */
+  providerKey?: string;
+}
+
+async function render(options: RenderOptions = {}) {
+  const { probe = true, compact = true, provider = true, providerKey = "a" } = options;
   const surface = (
     <PortalProvider>
       <WindowLayoutActionsHost />
@@ -98,7 +106,7 @@ async function render(options: { probe?: boolean; compact?: boolean; provider?: 
     root.render(
       <NavigationContainer ref={navigation}>
         <SafeAreaInsetsContext.Provider value={insets}>
-          {provider ? <WindowLayoutProvider>{surface}</WindowLayoutProvider> : surface}
+          {provider ? <WindowLayoutProvider key={providerKey}>{surface}</WindowLayoutProvider> : surface}
         </SafeAreaInsetsContext.Provider>
       </NavigationContainer>,
     ),
@@ -148,6 +156,16 @@ it("widens the compact workspace screen and restores the bar elsewhere", async (
   // A fold or rotation publishes fresh native geometry with the bar again.
   await emit("trailing");
   await expect.poll(layout).toEqual(WIDE);
+});
+
+it("recovers on its own when Paseo rebuilds its layout", async () => {
+  await render();
+  await emit("trailing");
+  await expect.poll(layout, { timeout: 5000 }).toEqual(WIDE);
+  await render({ providerKey: "b" });
+  await emit("trailing");
+  await expect.poll(layout, { timeout: 5000 }).toEqual(WIDE);
+  expect(getStatus().kind).toBe("working");
 });
 
 it("restores the bar when the sidebar item is hidden", async () => {

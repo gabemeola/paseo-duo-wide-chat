@@ -1,20 +1,26 @@
+<img src="design/icon/duo.png" width="64" alt="">
+
 # Wide chat on iPhone Duo
 
 A [Paseo](https://github.com/getpaseo/paseo) plugin that gives the chat the full width of the iPhone Duo cover screen.
 
+<img src="design/covers/before-after.png" alt="The same chat on the iPhone Duo cover screen without and with the plugin. The composer is 349 points wide in Paseo and 433 points wide with Wide chat.">
+
 Since Paseo v0.16.0, the cover screen keeps a column on the right for the iOS clock and status icons. The workspace buttons (tab count, `…` and Explorer) sit in that column, and the chat ends before it. With this plugin, the chat looks as it did in v0.15.0:
 
 - The workspace buttons sit in the header.
-- The chat and composer use the full width.
+- The chat and composer use the full width. The composer goes from 349 to 433 points wide.
 - The clock overlaps the top-right corner of the chat.
 
 Only the chat changes. Settings, the sidebar's close button and other screens still leave room for the clock column. Unfolded layouts stay as they are.
 
-iPhone Duo simulator, cover screen, Paseo v0.19.1:
+## Screenshots
+
+iPhone Duo simulator, cover screen, Paseo 0.19:
 
 | Chat without the plugin | Chat with the plugin | Settings with the plugin |
 | --- | --- | --- |
-| <img src="docs/chat-without-plugin.png" width="233" alt="Chat ending before the clock column, with the workspace buttons in the column"> | <img src="docs/chat-with-plugin.png" width="233" alt="Chat at full width, with the workspace buttons in the header"> | <img src="docs/settings-with-plugin.png" width="233" alt="Appearance settings still clearing the clock column"> |
+| <img src="docs/chat-without-plugin.png" width="233" alt="Chat ending before the clock column, with the workspace buttons in the column"> | <img src="docs/chat-with-plugin.png" width="233" alt="Chat at full width, with the workspace buttons in the header"> | <img src="docs/settings-with-plugin.png" width="233" alt="Appearance settings still leaving room for the clock column"> |
 
 | Header menu with the plugin | Settings → Sidebar | Plugin status |
 | --- | --- | --- |
@@ -77,7 +83,7 @@ check/run.sh v0.20.0  # a specific tag, branch or commit
 
 The script clones Paseo into `.cache/paseo` and does two things:
 
-1. It lists what changed since the last validated release (`check/baseline`) in the code the plugin depends on (`check/watched-paths`), plus the React, React Native and React Navigation versions. If nothing there changed, the plugin will very likely still work.
+1. It lists what changed since the last validated release (`check/baseline`) in the code the plugin depends on (`check/watched-paths`), plus the React, React Native and React Navigation versions. If nothing there changed, the plugin almost certainly still works.
 2. It runs `check/duo-wide-chat.browser.test.tsx` inside that checkout, in Chromium. The test renders Paseo's real iOS `WindowLayoutProvider`, `WindowLayoutSurface` and `WindowLayoutActions` under a real React Navigation container. Only the native geometry probe is stubbed. The plugin's own code then has to:
    - widen the workspace screen;
    - put the column back on Settings;
@@ -110,3 +116,27 @@ To try changes, install the directory on a development daemon, not the one you u
 paseo plugin install "$PWD" --host localhost:6768
 paseo plugin reload duo-wide-chat --host localhost:6768
 ```
+
+## Icon and gallery images
+
+The registry listing uses `design/icon/duo.png` and the three images in `design/covers/`, in this order:
+
+| 1 | 2 | 3 |
+| --- | --- | --- |
+| <img src="design/covers/before-after.png" width="300" alt="Before and after, with the composer widths"> | <img src="design/covers/header-buttons.png" width="300" alt="Tabs, menu and Explorer back in the header"> | <img src="design/covers/turn-off.png" width="300" alt="Turn Wide chat off in Settings, Sidebar"> |
+
+The icon is drawn by hand in `design/icon/duo.svg`: the cover screen's outline, the clock column and the chat running across it. After editing it, export the PNG:
+
+```bash
+rsvg-convert -w 512 -h 512 design/icon/duo.svg -o design/icon/duo.png
+```
+
+The covers are built from the screenshots in `docs/`:
+
+```bash
+python3 design/covers/build.py
+```
+
+It needs macOS and Google Chrome. The top of `build.py` lists the design choices: Paseo's own colors, New York for headlines, the cover screen's real corner radii, and the measured composer widths. Retake the screenshots before changing those numbers.
+
+The screenshots come from Paseo's mock agent, edited to play one complete turn, so the conversation is scripted.

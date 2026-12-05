@@ -7,7 +7,9 @@
     "OVERVIEW.md",
     "index.client.tsx",
     "client/",
-    "docs/"
+    "docs/",
+    "design/icon/",
+    "design/covers/*.png"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",

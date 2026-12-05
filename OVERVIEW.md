@@ -1,6 +1,6 @@
 Gives the chat the full width of the iPhone Duo cover screen.
 
-Since Paseo 0.16, the cover screen keeps a column on the right for the iOS clock and status icons. The workspace buttons (tab count, `…` and Explorer) sit in that column, and the chat ends before it. With this plugin, the chat looks as it did in Paseo 0.15: the workspace buttons sit in the header, and the chat and composer use the full width. The clock sits over the top-right corner of the chat; scroll and the text moves past it.
+Since Paseo 0.16, the cover screen keeps a column on the right for the iOS clock and status icons. The workspace buttons (tab count, `…` and Explorer) sit in that column, and the chat ends before it. With this plugin, the chat goes back to how Paseo 0.15 laid it out. The workspace buttons move to the header, and the chat and composer use the full width. The composer goes from 349 to 433 points wide. The clock sits over the top-right corner of the chat, and text scrolls past it.
 
 Only the chat changes. Settings, the sidebar and other screens still leave room for the clock column. Unfolded layouts stay as they are, and nothing changes on other phones, tablets, Android, web or desktop.
 

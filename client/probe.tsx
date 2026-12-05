@@ -8,6 +8,7 @@ import {
   mountProbe,
   routeChanged,
   setCompact,
+  subscribeTargets,
   unmountProbe,
   type Targets,
 } from "./engine";
@@ -26,7 +27,11 @@ export function WideChatProbe({ layout }: Pick<PluginSidebarItemProps, "layout">
 
   useEffect(() => {
     mountProbe();
-    return unmountProbe;
+    const unsubscribe = subscribeTargets(setTargets);
+    return () => {
+      unsubscribe();
+      unmountProbe();
+    };
   }, []);
 
   useEffect(() => {

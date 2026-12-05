@@ -44,6 +44,8 @@ interface HookQueue {
 }
 
 export interface Targets {
+  /** The geometry state's hook queue. A different queue means Paseo rebuilt its layout. */
+  queue: object;
   context: Context<Geometry | null>;
   read(): Geometry;
   publish(geometry: Geometry): void;
@@ -60,13 +62,18 @@ export type Status =
   | { kind: "working" }
   | { kind: "stopped"; reason: string };
 
-/** How long Paseo gets to render a published geometry before the engine gives up. */
-const APPLY_TIMEOUT_MS = 1500;
+/**
+ * How long Paseo gets to render a published geometry, per attempt. The first render can be slow
+ * while the app starts on a phone, and Paseo can rebuild its layout state, so each miss searches
+ * again and waits longer before the engine gives up.
+ */
+const APPLY_WAITS_MS = [1500, 3000, 6000];
 /** More publishes than this within PUBLISH_WINDOW_MS means Paseo keeps undoing the change. */
 const MAX_PUBLISHES = 20;
 const PUBLISH_WINDOW_MS = 5000;
 
 let targets: Targets | null = null;
+let probeNode: unknown = null;
 let probes = 0;
 let compact = false;
 let onWorkspace = false;
@@ -128,6 +135,7 @@ function fiberOf(node: unknown): Fiber | null {
 function geometryState(context: Context<Geometry | null>, queue: HookQueue) {
   const dispatch = queue.dispatch as (geometry: Geometry) => void;
   return {
+    queue,
     context,
     read: () => queue.lastRenderedState as Geometry,
     publish: (geometry: Geometry) => dispatch(geometry),
@@ -182,7 +190,27 @@ function guard(step: () => void) {
   updateStatus();
 }
 
-function publish(next: Geometry) {
+const targetListeners = new Set<(found: Targets) => void>();
+
+/** Calls `listener` when a fresh search finds different targets, so the probe can rewire. */
+export function subscribeTargets(listener: (found: Targets) => void): () => void {
+  targetListeners.add(listener);
+  return () => targetListeners.delete(listener);
+}
+
+/** Searches again from the probe. Returns whether Paseo's layout state was rebuilt. */
+function refreshTargets(): boolean {
+  if (!targets) return false;
+  const found = findTargets(fiberOf(probeNode));
+  if (!found || (found.queue === targets.queue && found.navigation === targets.navigation)) {
+    return false;
+  }
+  targets = found;
+  for (const listener of targetListeners) listener(found);
+  return true;
+}
+
+function publish(next: Geometry, attempt = 0) {
   if (!targets) return;
   const now = Date.now();
   publishTimes = publishTimes.filter((time) => now - time < PUBLISH_WINDOW_MS);
@@ -193,12 +221,18 @@ function publish(next: Geometry) {
   }
   const before = targets.read();
   targets.publish(next);
-  // A dispatch that never renders means the hook found is not the geometry state anymore.
   setTimeout(() => {
     guard(() => {
-      if (targets?.read() === before) stop("Paseo didn't apply the layout change.");
+      if (!targets || targets.read() !== before) return;
+      if (refreshTargets()) {
+        reconcile();
+      } else if (attempt + 1 < APPLY_WAITS_MS.length) {
+        publish(next, attempt + 1);
+      } else {
+        stop("Paseo didn't apply the layout change.");
+      }
     });
-  }, APPLY_TIMEOUT_MS);
+  }, APPLY_WAITS_MS[attempt]);
 }
 
 function reconcile() {
@@ -234,6 +268,7 @@ export function unmountProbe() {
     reconcile();
   });
   targets = null;
+  probeNode = null;
   original = null;
   updateStatus();
 }
@@ -241,6 +276,7 @@ export function unmountProbe() {
 /** Looks for the targets from a mounted view. Returns them once found. */
 export function attach(node: unknown): Targets | null {
   guard(() => {
+    probeNode = node;
     if (!targets) targets = findTargets(fiberOf(node));
     if (targets) foundThisSession = true;
   });
@@ -264,6 +300,7 @@ export function geometryChanged() {
 
 export function routeChanged(navigation: Navigation) {
   guard(() => {
+    refreshTargets();
     onWorkspace = typeof navigation.getCurrentRoute()?.params?.workspaceId === "string";
     reconcile();
   });
