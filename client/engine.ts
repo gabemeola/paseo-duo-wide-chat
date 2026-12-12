@@ -1,7 +1,9 @@
 // Paseo has no plugin API for the iPhone Duo vertical bar, so this reaches into React's tree:
 //
-// - WindowLayoutProvider (packages/app/src/window-layout/index.ios.tsx) keeps the window geometry
-//   iOS reports in useState and provides it through a context. Publishing a copy without the
+// - Paseo keeps the window geometry iOS reports in useState and provides that same object through
+//   WindowLayoutContext. In 0.19 the state lived in WindowLayoutProvider
+//   (window-layout/index.ios.tsx); from 0.21 it lives in AtomicNativeViewportProvider
+//   (shell-layout/native-viewport-provider.tsx), a few components above the context provider. Publishing a copy without the
 //   trailing vertical bar makes Paseo lay out as if iOS reported none: workspace buttons in the
 //   header and no side padding.
 // - React Navigation's container tells us whether a workspace (chat) screen is showing. Other
@@ -106,9 +108,14 @@ function updateStatus() {
   for (const listener of listeners) listener();
 }
 
+/** The window geometry iOS reports. Paseo's viewport snapshot has the same bar fields but no `bounds`. */
 function isGeometry(value: unknown): value is Geometry {
   return (
-    typeof value === "object" && value !== null && "verticalBarEdge" in value && "divisions" in value
+    typeof value === "object" &&
+    value !== null &&
+    "bounds" in value &&
+    "verticalBarEdge" in value &&
+    "divisions" in value
   );
 }
 
@@ -142,15 +149,30 @@ function geometryState(context: Context<Geometry | null>, queue: HookQueue) {
   };
 }
 
-/** The geometry state of the component that renders the context provider `provider`. */
+/** How many components above the context provider to search for the state that feeds it. */
+const STATE_SEARCH_DEPTH = 12;
+
+/** The state hook holding the exact geometry object `provider` provides, in an ancestor. */
 function findGeometryState(provider: Fiber): Omit<Targets, "navigation"> | null {
-  for (let hook = provider.return?.memoizedState ?? null; hook; hook = hook.next) {
-    const queue = hook.queue;
-    if (queue && typeof queue.dispatch === "function" && isGeometry(queue.lastRenderedState)) {
-      return geometryState(provider.type as Context<Geometry | null>, queue);
+  const provided = provider.memoizedProps?.value;
+  let node = provider.return;
+  for (let depth = 0; node && depth < STATE_SEARCH_DEPTH; depth += 1, node = node.return) {
+    for (let hook = hookList(node); hook; hook = hook.next) {
+      const queue = hook.queue;
+      if (queue && typeof queue.dispatch === "function" && queue.lastRenderedState === provided) {
+        return geometryState(provider.type as Context<Geometry | null>, queue);
+      }
     }
   }
   return null;
+}
+
+/** A function component's hooks; host, context and class fibers keep other things here. */
+function hookList(node: Fiber): Hook | null {
+  const state: unknown = node.memoizedState;
+  return typeof state === "object" && state !== null && "next" in state && "queue" in state
+    ? (state as Hook)
+    : null;
 }
 
 function findTargets(fiber: Fiber | null): Targets | null {

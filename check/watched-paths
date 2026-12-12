@@ -1,8 +1,14 @@
 # Paseo code the plugin depends on. check/run.sh lists changes here since check/baseline.
-# Window geometry: the provider's state and context, and how layout reads the vertical bar.
+# Window geometry: the context, how layout reads the vertical bar, and (from 0.21) the native
+# viewport provider whose state holds the geometry object the plugin replaces.
 packages/app/src/window-layout/
-# The compact sidebar stays mounted, which keeps the plugin's probe running.
+packages/app/src/shell-layout/native-viewport-provider.tsx
+packages/app/src/shell-layout/viewport-provider.native.tsx
+packages/app/src/shell-layout/viewport-model.ts
+packages/app/src/shell-layout/solver.ts
+# The compact sidebar stays mounted (RegionSlot never unmounts it), which keeps the probe running.
 packages/app/src/app/_layout.tsx
+packages/app/src/shell-layout/region-slot.tsx
 # Sidebar header items render the plugin's component.
 packages/app/src/plugins/sidebar-items/
 packages/app/src/components/sidebar/sidebar-nav-rows.tsx

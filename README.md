@@ -61,7 +61,7 @@ Paseo has no plugin API for this, so the plugin reaches into React's tree. Some 
 
 1. The plugin adds an invisible sidebar item. On iOS the compact sidebar stays mounted, so the item runs while the app is open.
 2. From that item's view, it walks up React's tree to:
-   - `WindowLayoutProvider`, which holds the window geometry iOS reports, in `useState`;
+   - the component that holds the window geometry iOS reports, in `useState`. It's a few levels above `WindowLayoutContext`: `AtomicNativeViewportProvider` in Paseo 0.21, `WindowLayoutProvider` in 0.19;
    - React Navigation's container, which says which screen is showing.
 3. On a workspace screen in a compact layout, it sets that state to a copy of the geometry without the trailing vertical bar. Paseo then lays out as if iOS reported no bar. On any other screen it sets the original back.
 
@@ -84,7 +84,7 @@ check/run.sh v0.20.0  # a specific tag, branch or commit
 The script clones Paseo into `.cache/paseo` and does two things:
 
 1. It lists what changed since the last validated release (`check/baseline`) in the code the plugin depends on (`check/watched-paths`), plus the React, React Native and React Navigation versions. If nothing there changed, the plugin almost certainly still works.
-2. It runs `check/duo-wide-chat.browser.test.tsx` inside that checkout, in Chromium. The test renders Paseo's real iOS `WindowLayoutProvider`, `WindowLayoutSurface` and `WindowLayoutActions` under a real React Navigation container. Only the native geometry probe is stubbed. The plugin's own code then has to:
+2. It runs `check/duo-wide-chat.browser.test.tsx` inside that checkout, in Chromium. The test renders Paseo's real native viewport provider, `WindowLayoutSurface` and `WindowLayoutActions` under a real React Navigation container. Only the native geometry probe is stubbed. The plugin's own code then has to:
    - widen the workspace screen;
    - put the column back on Settings;
    - keep up when a fold or rotation sends new geometry;
@@ -95,6 +95,8 @@ The script clones Paseo into `.cache/paseo` and does two things:
 The first run installs Paseo's dependencies and downloads Chromium, which takes a few minutes. Everything goes under `.cache/`, including the browser, so your shared Playwright cache isn't touched. After that a run takes about 10 seconds. GitHub Actions runs the check weekly against the latest release, on every push, and on demand with a chosen Paseo ref.
 
 When a release passes, put its tag in `check/baseline`.
+
+The test needs Paseo 0.21 or later, where the native viewport provider takes its geometry probe as a prop. The plugin itself still supports 0.19; to check that, run the test from tag `v1.1.0` against a 0.19 release.
 
 What the check doesn't cover:
 

@@ -1,5 +1,5 @@
 // Runs inside a Paseo checkout (check/run.sh copies it to packages/app/src/__duo-wide-chat__/).
-// Paseo's real iOS WindowLayoutProvider, WindowLayoutSurface and WindowLayoutActions render in
+// Paseo's real native viewport provider, WindowLayoutSurface and WindowLayoutActions render in
 // Chromium under a real React Navigation container; only the native geometry probe is stubbed.
 // The plugin's own probe component then has to find and drive them, as it does in the app.
 import React, { act, type ReactNode } from "react";
@@ -15,27 +15,27 @@ import {
 import { Text } from "react-native";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { afterEach, expect, it, vi } from "vitest";
-import {
-  WindowLayoutActions,
-  WindowLayoutActionsHost,
-  WindowLayoutProvider,
-  WindowLayoutSurface,
-} from "@/window-layout/index.ios";
+import { NativeViewportProviderView } from "@/shell-layout/native-viewport-provider";
+import { WindowLayoutActions, WindowLayoutActionsHost, WindowLayoutSurface } from "@/window-layout";
 import { getStatus } from "./client/engine";
 import { WideChatProbe } from "./client/probe";
 
 vi.stubGlobal("React", React);
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
-const native = vi.hoisted(() => ({ emit: null as null | ((geometry: object) => void) }));
-vi.mock("expo-modules-core", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  requireNativeViewManager: () =>
-    function GeometryProbe(props: { onGeometryChange: (event: object) => void }) {
-      native.emit = (geometry) => props.onGeometryChange({ nativeEvent: geometry });
-      return null;
-    },
-}));
+const native = { emit: null as null | ((geometry: object) => void) };
+
+/** Stands in for the PaseoWindowLayout native view, which reports window geometry on iOS. */
+function GeometryProbe(props: { onGeometryChange: (event: never) => void }) {
+  native.emit = (geometry) => props.onGeometryChange({ nativeEvent: geometry } as never);
+  return null;
+}
+
+function WindowLayoutProvider({ children }: { children: ReactNode }) {
+  return (
+    <NativeViewportProviderView probeComponent={GeometryProbe}>{children}</NativeViewportProviderView>
+  );
+}
 
 const BAR = 84;
 const insets = { top: 0, left: 0, right: BAR, bottom: 0 };

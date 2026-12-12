@@ -14,7 +14,7 @@ The plugin's page in **Settings → Plugins** has a **Status** section showing N
 
 Paseo has no plugin API for this, so the plugin edits Paseo's internal layout state from inside the app. A Paseo update will probably break it at some point. When that happens, it puts the normal layout back and shows **Stopped** with the reason. After updating Paseo, check the Status section.
 
-Requires Paseo 0.19 or later. Tested on Paseo 0.19.1 in the iPhone Duo simulator on iOS 27.1.
+Requires Paseo 0.19 or later. Tested on Paseo 0.19 and 0.21.
 
 ## Data and permissions
 
