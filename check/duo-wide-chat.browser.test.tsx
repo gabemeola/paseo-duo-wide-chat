@@ -1,10 +1,9 @@
 // Runs inside a Paseo checkout (check/run.sh copies it to packages/app/src/__duo-wide-chat__/).
 // Paseo's real native viewport provider and WindowLayoutSurface render in Chromium under a real
 // React Navigation container, and screens ask Paseo's own useVerticalBarUse where their buttons
-// go. Only the native geometry probe is stubbed, and the phone sidebar's leading region and
-// effective overlay contexts are stand-ins with the same shape and nesting as Paseo's. The plugin's own probe component then has to find and drive
+// go. Only the native geometry probe is stubbed. The plugin's own probe component then has to find and drive
 // them, as it does in the app. Needs Paseo 0.23 or later.
-import React, { act, createContext, type ReactNode } from "react";
+import React, { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { PortalProvider } from "@gorhom/portal";
 import {
@@ -18,7 +17,7 @@ import { Text } from "react-native";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 import { afterEach, expect, it, vi } from "vitest";
 import { NativeViewportProviderView } from "@/shell-layout/native-viewport-provider";
-import { WindowLayoutSurface, useVerticalBarUse } from "@/window-layout";
+import { WindowLayoutSurface, useTopBand, useVerticalBarUse } from "@/window-layout";
 import { getStatus } from "./client/engine";
 import { WideChatProbe } from "./client/probe";
 
@@ -52,20 +51,13 @@ function geometry(edge: "trailing" | "none") {
     bounds: { x: 0, y: 0, width, height },
     verticalBarEdge: edge,
     verticalBar: edge === "trailing" ? { x: width - 44, y: 100, width: 44, height: 300 } : null,
-    topBar: { x: 0, y: TOP_BAR_Y, width: width - BAR, height: 44 },
+    topBar: { x: 0, y: TOP_BAR_Y, width, height: 44 },
     safeAreaInsets: { top: 0, left: 0, bottom: 0, right: edge === "trailing" ? BAR : 0 },
     occlusions: [],
     divisions: [],
   };
 }
 
-/**
- * Same shape and nesting as Paseo's LeadingRegionContext and EffectiveOverlayContext. On a phone
- * the leading region is always a visible overlay; the effective overlay says whether it's open.
- */
-const LEADING = { placement: "overlay", visible: true, interactive: true, footerRowWidth: 300 };
-const LeadingRegion = createContext(LEADING);
-const EffectiveOverlay = createContext<"none" | "leading" | "trailing">("none");
 
 function TestNavigator(props: { initialRouteName: string; children: ReactNode }) {
   const { state, descriptors, NavigationContent } = useNavigationBuilder(StackRouter, props);
@@ -74,12 +66,17 @@ function TestNavigator(props: { initialRouteName: string; children: ReactNode })
 // oxlint-disable-next-line typescript/no-explicit-any -- a test navigator needs no typed params.
 const Stack = createNavigatorFactory(TestNavigator as any)() as any;
 
-/** A screen that reports what its header would: whether buttons go in the bar, and its top inset. */
+/**
+ * A screen that reports what its header would read: whether its buttons go in the bar, its top
+ * inset, and how much of the top-right corner it has to keep clear.
+ */
 function Screen({ label }: { label: string }) {
   const barUse = useVerticalBarUse("center");
   const { top } = useSafeAreaInsets();
+  const clear = useTopBand()?.trailingObstruction?.width ?? 0;
+  const dataSet = { bar: barUse === "nothing" ? "no" : "yes", top: String(top), clear: String(clear) };
   return (
-    <Text testID="screen" dataSet={{ bar: barUse === "nothing" ? "no" : "yes", top: String(top) }}>
+    <Text testID="screen" dataSet={dataSet}>
       {label}
     </Text>
   );
@@ -109,8 +106,6 @@ interface RenderOptions {
   provider?: boolean;
   /** A new key remounts Paseo's layout provider and everything under it. */
   providerKey?: string;
-  /** The phone sidebar is open over the current screen. */
-  sidebarOpen?: boolean;
 }
 
 async function render(options: RenderOptions = {}) {
@@ -123,11 +118,7 @@ async function render(options: RenderOptions = {}) {
           <Stack.Screen name="new" component={NewWorkspace} />
           <Stack.Screen name="settings" component={Settings} />
         </Stack.Navigator>
-        <LeadingRegion.Provider value={LEADING}>
-          <EffectiveOverlay.Provider value={options.sidebarOpen ? "leading" : "none"}>
-            {probe ? <WideChatProbe layout={{ compact, platform: "ios" }} /> : null}
-          </EffectiveOverlay.Provider>
-        </LeadingRegion.Provider>
+        {probe ? <WideChatProbe layout={{ compact, platform: "ios" }} /> : null}
       </WindowLayoutSurface>
     </PortalProvider>
   );
@@ -162,12 +153,13 @@ function layout() {
     padding: screen ? `${padding}px` : null,
     bar: screen?.dataset.bar ?? null,
     top: screen?.dataset.top ?? null,
+    clear: screen?.dataset.clear ?? null,
   };
 }
 
 const top = String(TOP_BAR_Y);
-const NORMAL = { padding: `${BAR}px`, bar: "yes", top };
-const WIDE = { padding: "0px", bar: "no", top };
+const NORMAL = { padding: `${BAR}px`, bar: "yes", top, clear: "0" };
+const WIDE = { padding: "0px", bar: "no", top, clear: String(BAR) };
 
 afterEach(async () => {
   await act(async () => root.render(null));
@@ -193,16 +185,6 @@ it("widens the compact workspace screen and restores the bar elsewhere", async (
 
   // A fold or rotation publishes fresh native geometry with the bar again.
   await emit("trailing");
-  await expect.poll(layout).toEqual(WIDE);
-});
-
-it("keeps Paseo's layout while the phone sidebar is open over a chat", async () => {
-  await render();
-  await emit("trailing");
-  await expect.poll(layout, { timeout: 5000 }).toEqual(WIDE);
-  await render({ sidebarOpen: true });
-  await expect.poll(layout).toEqual(NORMAL);
-  await render({ sidebarOpen: false });
   await expect.poll(layout).toEqual(WIDE);
 });
 

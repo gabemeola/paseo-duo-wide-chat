@@ -6,12 +6,12 @@
 //   (shell-layout/native-viewport-provider.tsx), a few components above the context provider.
 //   Publishing a copy without the trailing vertical bar makes Paseo lay out as if iOS reported
 //   none: workspace buttons in the header. From 0.23 Paseo always pads by the horizontal safe
-//   area, so the copy also zeroes the right inset, keeping the top Paseo resolved for the real
-//   geometry.
+//   area, so the copy also zeroes the right inset. It keeps the top inset Paseo resolved for the
+//   real geometry, and where that's the top bar's start (0.23) it reports the clock column as a
+//   top band, so headers stop short of the clock and camera like they do on the inner screen.
 // - React Navigation's container tells us whether a chat (a workspace or New workspace) is
-//   showing, and from 0.23 the effective overlay context (just inside the leading region
-//   provider) tells us whether the phone sidebar is open over it. Other screens and the open sidebar get the original geometry, so they keep using
-//   the bar.
+//   showing. Other screens get the original geometry, so they keep using the bar. The phone
+//   sidebar opened over a chat stays wide: switching layouts under it made the screen jump.
 //
 // Every step can fail on a future Paseo or React Native release. When one does, the engine
 // restores the original geometry, stops, and reports why on the status screen.
@@ -24,10 +24,20 @@ interface Insets {
   left: number;
 }
 
+interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface Geometry {
+  bounds: Rect;
   verticalBarEdge: string;
   verticalBar: unknown;
   divisions: unknown;
+  /** Where a top bar rests, sent from Paseo 0.21. */
+  topBar?: Rect | null;
   /** The system insets, sent with the geometry from Paseo 0.21. */
   safeAreaInsets?: Insets | null;
 }
@@ -37,9 +47,6 @@ export interface Viewport {
   safeArea: Insets;
   windowLayout?: Geometry | null;
 }
-
-/** Paseo's open overlay (0.23+): "leading" while the phone sidebar is open. */
-export type Overlay = "none" | "leading" | "trailing";
 
 interface Route {
   name?: string;
@@ -76,7 +83,6 @@ export interface Targets {
   publish(geometry: Geometry): void;
   navigation: Navigation;
   viewport: Context<Viewport | null> | null;
-  overlay: Context<Overlay | null> | null;
 }
 
 /**
@@ -104,7 +110,6 @@ let probeNode: unknown = null;
 let probes = 0;
 let compact = false;
 let onChat = false;
-let sidebarOpen = false;
 /** The top inset Paseo resolved for the original geometry, from its viewport. */
 let originalTop: number | null = null;
 let original: Geometry | null = null;
@@ -155,26 +160,6 @@ function isViewport(value: unknown): value is Viewport {
     "safeArea" in value &&
     "fontScale" in value
   );
-}
-
-/** The sidebar's region geometry; only it has `footerRowWidth`. Always "visible" on a phone. */
-function isLeadingRegion(value: unknown): boolean {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "footerRowWidth" in value &&
-    "placement" in value &&
-    "visible" in value
-  );
-}
-
-function isOverlay(value: unknown): value is Overlay {
-  return value === "none" || value === "leading" || value === "trailing";
-}
-
-/** A context provider fiber: in React 19 its type is the context object itself. */
-function isContextFiber(node: Fiber): boolean {
-  return typeof node.type === "object" && node.type !== null && "_currentValue" in node.type;
 }
 
 function isNavigation(value: unknown): value is Navigation {
@@ -233,27 +218,20 @@ function hookList(node: Fiber): Hook | null {
     : null;
 }
 
-type GeometryState = Omit<Targets, "navigation" | "viewport" | "overlay">;
+type GeometryState = Omit<Targets, "navigation" | "viewport">;
 
 /** Walks to the root: the navigation container sits near it, above everything else. */
 function findTargets(fiber: Fiber | null): Targets | null {
   let geometry: GeometryState | null = null;
   let navigation: Navigation | null = null;
   let viewport: Context<Viewport | null> | null = null;
-  let overlay: Context<Overlay | null> | null = null;
-  // The closest overlay-valued context below the leading region provider is the effective one.
-  let overlayCandidate: Context<Overlay | null> | null = null;
   for (let node = fiber; node; node = node.return) {
     const value = node.memoizedProps?.value;
     if (!navigation && isNavigation(value)) navigation = value;
     if (!geometry && isGeometry(value)) geometry = findGeometryState(node);
     if (!viewport && isViewport(value)) viewport = node.type as Context<Viewport | null>;
-    if (!overlay && isContextFiber(node) && isOverlay(value)) {
-      overlayCandidate = node.type as Context<Overlay | null>;
-    }
-    if (!overlay && isLeadingRegion(value)) overlay = overlayCandidate;
   }
-  return geometry && navigation ? { ...geometry, navigation, viewport, overlay } : null;
+  return geometry && navigation ? { ...geometry, navigation, viewport } : null;
 }
 
 function stop(reason: string) {
@@ -333,7 +311,7 @@ function reconcile() {
   if (!withoutBar.has(current)) original = current;
   if (!original) return;
   const hasBar = original.verticalBarEdge === "trailing" && original.verticalBar != null;
-  const wanted = compact && onChat && !sidebarOpen && hasBar;
+  const wanted = compact && onChat && hasBar;
   if (wanted && !withoutBar.has(current)) {
     const next = withoutTrailingBar(original);
     withoutBar.add(next);
@@ -346,8 +324,17 @@ function reconcile() {
 function withoutTrailingBar(original: Geometry): Geometry {
   const next: Geometry = { ...original, verticalBarEdge: "none", verticalBar: null };
   const insets = original.safeAreaInsets;
-  if (insets) {
-    next.safeAreaInsets = { ...insets, right: 0, top: originalTop ?? insets.top };
+  if (!insets) return next;
+  const top = originalTop ?? insets.top;
+  next.safeAreaInsets = { ...insets, right: 0, top };
+  const bar = original.topBar;
+  if (bar && top === bar.y && top > insets.top) {
+    // Paseo starts the header at the top bar beside a vertical bar. Without one it does that only
+    // for a top band: a system top below the top bar's start. The band then ends where the clock
+    // column starts, and Paseo keeps headers clear of everything past its end.
+    const columnStart = original.bounds.width - insets.right;
+    next.topBar = { ...bar, width: Math.min(bar.width, columnStart - bar.x) };
+    next.safeAreaInsets.top = bar.y + 1;
   }
   return next;
 }
@@ -414,12 +401,5 @@ export function viewportChanged(viewport: Viewport | null) {
   guard(() => {
     const layout = viewport?.windowLayout;
     if (viewport && layout && !withoutBar.has(layout)) originalTop = viewport.safeArea.top;
-  });
-}
-
-export function overlayChanged(overlay: Overlay | null) {
-  guard(() => {
-    sidebarOpen = overlay === "leading";
-    reconcile();
   });
 }

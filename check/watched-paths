@@ -6,8 +6,10 @@ packages/app/src/shell-layout/native-viewport-provider.tsx
 packages/app/src/shell-layout/viewport-provider.native.tsx
 packages/app/src/shell-layout/viewport-model.ts
 packages/app/src/shell-layout/solver.ts
-# From 0.23: the vertical bar's use per region, and the shell providers. The effective overlay
-# context (open phone sidebar) sits just inside the leading region provider.
+# From 0.23: the vertical bar's use per region, and the shell providers. The top band that keeps
+# headers clear of the clock column comes from window-layout/model.ts and utils/desktop-window.tsx.
+packages/app/src/utils/desktop-window.tsx
+packages/app/src/window-layout/model.ts
 packages/app/src/window-layout/vertical-bar-model.ts
 packages/app/src/window-layout/vertical-bar-slot.tsx
 packages/app/src/shell-layout/provider.tsx
