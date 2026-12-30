@@ -6,7 +6,7 @@
 #
 # 1. Lists changes since the last validated release (check/baseline) in the Paseo code the
 #    plugin depends on (check/watched-paths).
-# 2. Runs check/duo-wide-chat.browser.test.tsx inside that Paseo checkout, in Chromium.
+# 2. Runs check/*.browser.test.tsx inside that Paseo checkout, in Chromium.
 #
 # Paseo is cloned to .cache/paseo. Set PASEO_DIR to use another checkout; its packages/app gets a
 # temporary src/__duo-wide-chat__/ directory, removed afterwards.
@@ -67,6 +67,6 @@ echo
 echo "== Running the plugin against Paseo's window layout"
 mkdir -p "$TEST_DIR"
 cp -R "$ROOT/client" "$TEST_DIR/client"
-cp "$ROOT/check/duo-wide-chat.browser.test.tsx" "$TEST_DIR/"
+cp "$ROOT"/check/*.browser.test.tsx "$TEST_DIR/"
 trap 'rm -rf "$TEST_DIR"' EXIT
 (cd "$PASEO_DIR/packages/app" && npx vitest run --project browser src/__duo-wide-chat__)

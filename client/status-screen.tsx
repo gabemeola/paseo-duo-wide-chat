@@ -32,7 +32,9 @@ export function StatusScreen() {
           hint={
             status.kind === "stopped"
               ? `${status.reason} Hide and show the sidebar item to retry.`
-              : hint
+              : status.kind === "working" && status.lastChat
+                ? `${hint} Last chat: ${status.lastChat}.`
+                : hint
           }
           testID="duo-wide-chat-status"
         />

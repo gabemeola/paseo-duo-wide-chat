@@ -104,7 +104,7 @@ export interface Targets {
 export type Status =
   | { kind: "idle" }
   | { kind: "searching" }
-  | { kind: "working" }
+  | { kind: "working"; lastChat: string | null }
   | { kind: "stopped"; reason: string };
 
 /**
@@ -124,6 +124,10 @@ let compact = false;
 let onChat = false;
 /** The workspace list has finished sliding in. */
 let listOpen = false;
+/** What the engine saw on the last chat, for the status screen. */
+let lastChat: string | null = null;
+/** The settled panel Paseo last reported, for the status screen. */
+let settledTarget: unknown = null;
 /** The top inset Paseo resolved for the original geometry, from its viewport. */
 let originalTop: number | null = null;
 let original: Geometry | null = null;
@@ -148,7 +152,7 @@ function updateStatus() {
   let next: Status;
   if (stopReason) next = { kind: "stopped", reason: stopReason };
   else if (probes > 0 && !targets) next = { kind: "searching" };
-  else if (targets || foundThisSession) next = { kind: "working" };
+  else if (targets || foundThisSession) next = { kind: "working", lastChat };
   else next = { kind: "idle" };
   if (JSON.stringify(next) === JSON.stringify(status)) return;
   status = next;
@@ -343,6 +347,15 @@ function reconcile() {
   if (!original) return;
   const hasBar = original.verticalBarEdge === "trailing" && original.verticalBar != null;
   const wanted = compact && onChat && !listOpen && hasBar;
+  if (onChat) {
+    const bar = original.verticalBar == null ? "no frame" : "with frame";
+    lastChat = [
+      `compact ${compact ? "yes" : "no"}`,
+      `bar ${original.verticalBarEdge} (${bar})`,
+      `list ${listOpen ? "open" : "closed"} (settled ${String(settledTarget)})`,
+      `wide ${wanted ? "yes" : "no"}`,
+    ].join(", ");
+  }
   if (wanted && !withoutBar.has(current)) {
     const next = withoutTrailingBar(original);
     withoutBar.add(next);
@@ -444,7 +457,8 @@ export function viewportChanged(viewport: Viewport | null) {
 /** Paseo's settled panel changed: "agent-list" once the workspace list has finished opening. */
 export function panelSettled(panels: PanelStore) {
   guard(() => {
-    listOpen = panels.getState().target === "agent-list";
+    settledTarget = panels.getState().target;
+    listOpen = settledTarget === "agent-list";
     reconcile();
   });
 }
