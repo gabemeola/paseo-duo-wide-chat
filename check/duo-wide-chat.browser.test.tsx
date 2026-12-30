@@ -1,7 +1,8 @@
 // Runs inside a Paseo checkout (check/run.sh copies it to packages/app/src/__duo-wide-chat__/).
 // Paseo's real native viewport provider and WindowLayoutSurface render in Chromium under a real
 // React Navigation container, and screens ask Paseo's own useVerticalBarUse where their buttons
-// go. Only the native geometry probe is stubbed. The plugin's own probe component then has to find and drive
+// go, and Paseo's settled panel store says when the workspace list has finished sliding. Only
+// the native geometry probe is stubbed. The plugin's own probe component then has to find and drive
 // them, as it does in the app. Needs Paseo 0.23 or later.
 import React, { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -16,6 +17,7 @@ import {
 import { Text } from "react-native";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 import { afterEach, expect, it, vi } from "vitest";
+import { createSettledPanelStore, SettledPanelContext } from "@/mobile-panels/settled-panel";
 import { NativeViewportProviderView } from "@/shell-layout/native-viewport-provider";
 import { WindowChromeProvider, WindowChromeSafeArea } from "@/utils/desktop-window";
 import { WindowLayoutSurface, useVerticalBarUse } from "@/window-layout";
@@ -35,7 +37,9 @@ function GeometryProbe(props: { onGeometryChange: (event: never) => void }) {
 
 function WindowLayoutProvider({ children }: { children: ReactNode }) {
   return (
-    <NativeViewportProviderView probeComponent={GeometryProbe}>{children}</NativeViewportProviderView>
+    <NativeViewportProviderView probeComponent={GeometryProbe}>
+      {children}
+    </NativeViewportProviderView>
   );
 }
 
@@ -53,17 +57,23 @@ function geometry(edge: "trailing" | "none") {
     verticalBarEdge: edge,
     verticalBar: edge === "trailing" ? { x: width - 44, y: 100, width: 44, height: 300 } : null,
     topBar: { x: 0, y: TOP_BAR_Y, width, height: 44 },
-    safeAreaInsets: { top: 0, left: 0, bottom: 0, right: edge === "trailing" ? BAR : 0 },
+    safeAreaInsets: {
+      top: 0,
+      left: 0,
+      bottom: 0,
+      right: edge === "trailing" ? BAR : 0,
+    },
     // The clock and status icons in the column, margins included.
     occlusions: [{ x: width - BAR, y: 0, width: BAR, height: 150 }],
     divisions: [],
   };
 }
 
-
 function TestNavigator(props: { initialRouteName: string; children: ReactNode }) {
   const { state, descriptors, NavigationContent } = useNavigationBuilder(StackRouter, props);
-  return <NavigationContent>{descriptors[state.routes[state.index].key].render()}</NavigationContent>;
+  return (
+    <NavigationContent>{descriptors[state.routes[state.index].key].render()}</NavigationContent>
+  );
 }
 // oxlint-disable-next-line typescript/no-explicit-any -- a test navigator needs no typed params.
 const Stack = createNavigatorFactory(TestNavigator as any)() as any;
@@ -78,7 +88,10 @@ function Screen({ label }: { label: string }) {
   const { top } = useSafeAreaInsets();
   return (
     <>
-      <Text testID="screen" dataSet={{ bar: barUse === "nothing" ? "no" : "yes", top: String(top) }}>
+      <Text
+        testID="screen"
+        dataSet={{ bar: barUse === "nothing" ? "no" : "yes", top: String(top) }}
+      >
         {label}
       </Text>
       <WindowChromeSafeArea placement="inline" testID="header-row" />
@@ -113,19 +126,32 @@ interface RenderOptions {
   providerKey?: string;
 }
 
+let panels = createSettledPanelStore({ target: "agent", revision: 0 });
+
+/** Paseo sets the settled panel once a slide has finished. */
+async function settle(target: "agent" | "agent-list") {
+  await act(async () => panels.setState({ target, revision: panels.getState().revision + 1 }));
+}
+
 async function render(options: RenderOptions = {}) {
   const { probe = true, compact = true, provider = true, providerKey = "a" } = options;
   const surface = (
-    <PortalProvider>
-      <WindowLayoutSurface compact={compact} style={fill}>
-        <Stack.Navigator initialRouteName="workspace">
-          <Stack.Screen name="workspace" component={Workspace} initialParams={{ workspaceId: "w1" }} />
-          <Stack.Screen name="new" component={NewWorkspace} />
-          <Stack.Screen name="settings" component={Settings} />
-        </Stack.Navigator>
-        {probe ? <WideChatProbe layout={{ compact, platform: "ios" }} /> : null}
-      </WindowLayoutSurface>
-    </PortalProvider>
+    <SettledPanelContext.Provider value={panels}>
+      <PortalProvider>
+        <WindowLayoutSurface compact={compact} style={fill}>
+          <Stack.Navigator initialRouteName="workspace">
+            <Stack.Screen
+              name="workspace"
+              component={Workspace}
+              initialParams={{ workspaceId: "w1" }}
+            />
+            <Stack.Screen name="new" component={NewWorkspace} />
+            <Stack.Screen name="settings" component={Settings} />
+          </Stack.Navigator>
+          {probe ? <WideChatProbe layout={{ compact, platform: "ios" }} /> : null}
+        </WindowLayoutSurface>
+      </PortalProvider>
+    </SettledPanelContext.Provider>
   );
   await act(async () =>
     root.render(
@@ -175,12 +201,19 @@ function style(testID: string) {
 }
 
 const top = String(TOP_BAR_Y);
-const NORMAL = { padding: `${BAR}px`, bar: "yes", top, clear: "0px", gap: "0px" };
+const NORMAL = {
+  padding: `${BAR}px`,
+  bar: "yes",
+  top,
+  clear: "0px",
+  gap: "0px",
+};
 const WIDE = { padding: "0px", bar: "no", top, clear: `${BAR}px`, gap: "0px" };
 
 afterEach(async () => {
   await act(async () => root.render(null));
   native.emit = null;
+  panels = createSettledPanelStore({ target: "agent", revision: 0 });
 });
 
 it("widens the compact workspace screen and restores the bar elsewhere", async () => {
@@ -202,6 +235,16 @@ it("widens the compact workspace screen and restores the bar elsewhere", async (
 
   // A fold or rotation publishes fresh native geometry with the bar again.
   await emit("trailing");
+  await expect.poll(layout).toEqual(WIDE);
+});
+
+it("gives the workspace list Paseo's layout once it has finished opening over a chat", async () => {
+  await render();
+  await emit("trailing");
+  await expect.poll(layout, { timeout: 5000 }).toEqual(WIDE);
+  await settle("agent-list");
+  await expect.poll(layout).toEqual(NORMAL);
+  await settle("agent");
   await expect.poll(layout).toEqual(WIDE);
 });
 

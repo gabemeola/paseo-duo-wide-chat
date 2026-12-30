@@ -10,8 +10,11 @@
 //   real geometry, and where that's the top bar's start (0.23) it reports the clock column as a
 //   top band, so headers stop short of the clock and camera like they do on the inner screen.
 // - React Navigation's container tells us whether a chat (a workspace or New workspace) is
-//   showing. Other screens get the original geometry, so they keep using the bar. The phone
-//   sidebar opened over a chat stays wide: switching layouts under it made the screen jump.
+//   showing. Other screens get the original geometry, so they keep using the bar.
+// - From 0.23, Paseo's settled panel store says which phone panel has finished sliding in. The
+//   workspace list gets the original geometry too, switched only once it's fully open and back
+//   once it's fully closed: the panel's width follows the geometry, so switching mid-slide made
+//   it jump.
 //
 // Every step can fail on a future Paseo or React Native release. When one does, the engine
 // restores the original geometry, stops, and reports why on the status screen.
@@ -55,6 +58,12 @@ interface Route {
   params?: Record<string, unknown>;
 }
 
+/** Paseo's settled mobile panel store (0.23+), a zustand store. */
+export interface PanelStore {
+  getState(): { target?: unknown };
+  subscribe(listener: () => void): () => void;
+}
+
 export interface Navigation {
   getCurrentRoute(): Route | undefined;
   addListener(event: "state", listener: () => void): () => void;
@@ -85,6 +94,7 @@ export interface Targets {
   publish(geometry: Geometry): void;
   navigation: Navigation;
   viewport: Context<Viewport | null> | null;
+  panels: PanelStore | null;
 }
 
 /**
@@ -112,6 +122,8 @@ let probeNode: unknown = null;
 let probes = 0;
 let compact = false;
 let onChat = false;
+/** The workspace list has finished sliding in. */
+let listOpen = false;
 /** The top inset Paseo resolved for the original geometry, from its viewport. */
 let originalTop: number | null = null;
 let original: Geometry | null = null;
@@ -162,6 +174,16 @@ function isViewport(value: unknown): value is Viewport {
     "safeArea" in value &&
     "fontScale" in value
   );
+}
+
+function isPanelStore(value: unknown): value is PanelStore {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as Partial<PanelStore>;
+  if (typeof candidate.getState !== "function" || typeof candidate.subscribe !== "function") {
+    return false;
+  }
+  const state: unknown = candidate.getState();
+  return typeof state === "object" && state !== null && "target" in state && "revision" in state;
 }
 
 function isNavigation(value: unknown): value is Navigation {
@@ -220,20 +242,22 @@ function hookList(node: Fiber): Hook | null {
     : null;
 }
 
-type GeometryState = Omit<Targets, "navigation" | "viewport">;
+type GeometryState = Omit<Targets, "navigation" | "viewport" | "panels">;
 
 /** Walks to the root: the navigation container sits near it, above everything else. */
 function findTargets(fiber: Fiber | null): Targets | null {
   let geometry: GeometryState | null = null;
   let navigation: Navigation | null = null;
   let viewport: Context<Viewport | null> | null = null;
+  let panels: PanelStore | null = null;
   for (let node = fiber; node; node = node.return) {
     const value = node.memoizedProps?.value;
     if (!navigation && isNavigation(value)) navigation = value;
     if (!geometry && isGeometry(value)) geometry = findGeometryState(node);
     if (!viewport && isViewport(value)) viewport = node.type as Context<Viewport | null>;
+    if (!panels && isPanelStore(value)) panels = value;
   }
-  return geometry && navigation ? { ...geometry, navigation, viewport } : null;
+  return geometry && navigation ? { ...geometry, navigation, viewport, panels } : null;
 }
 
 function stop(reason: string) {
@@ -274,7 +298,12 @@ export function subscribeTargets(listener: (found: Targets) => void): () => void
 function refreshTargets(): boolean {
   if (!targets) return false;
   const found = findTargets(fiberOf(probeNode));
-  if (!found || (found.queue === targets.queue && found.navigation === targets.navigation)) {
+  const same =
+    found &&
+    found.queue === targets.queue &&
+    found.navigation === targets.navigation &&
+    found.panels === targets.panels;
+  if (!found || same) {
     return false;
   }
   targets = found;
@@ -313,7 +342,7 @@ function reconcile() {
   if (!withoutBar.has(current)) original = current;
   if (!original) return;
   const hasBar = original.verticalBarEdge === "trailing" && original.verticalBar != null;
-  const wanted = compact && onChat && hasBar;
+  const wanted = compact && onChat && !listOpen && hasBar;
   if (wanted && !withoutBar.has(current)) {
     const next = withoutTrailingBar(original);
     withoutBar.add(next);
@@ -360,6 +389,7 @@ export function unmountProbe() {
   if (probes > 0) return;
   guard(() => {
     onChat = false;
+    listOpen = false;
     reconcile();
   });
   targets = null;
@@ -408,5 +438,13 @@ export function viewportChanged(viewport: Viewport | null) {
   guard(() => {
     const layout = viewport?.windowLayout;
     if (viewport && layout && !withoutBar.has(layout)) originalTop = viewport.safeArea.top;
+  });
+}
+
+/** Paseo's settled panel changed: "agent-list" once the workspace list has finished opening. */
+export function panelSettled(panels: PanelStore) {
+  guard(() => {
+    listOpen = panels.getState().target === "agent-list";
+    reconcile();
   });
 }

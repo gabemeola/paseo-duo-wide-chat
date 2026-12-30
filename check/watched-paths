@@ -10,6 +10,10 @@ packages/app/src/shell-layout/solver.ts
 # headers clear of the clock column comes from window-layout/model.ts and utils/desktop-window.tsx.
 packages/app/src/utils/desktop-window.tsx
 packages/app/src/window-layout/model.ts
+# Which phone panel has finished sliding in, and the slide that reads the panel's width.
+packages/app/src/mobile-panels/settled-panel.ts
+packages/app/src/mobile-panels/provider.tsx
+packages/app/src/mobile-panels/native-position-driver.ts
 packages/app/src/window-layout/vertical-bar-model.ts
 packages/app/src/window-layout/vertical-bar-slot.tsx
 packages/app/src/shell-layout/provider.tsx
