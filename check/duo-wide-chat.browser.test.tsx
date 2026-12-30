@@ -17,7 +17,8 @@ import { Text } from "react-native";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 import { afterEach, expect, it, vi } from "vitest";
 import { NativeViewportProviderView } from "@/shell-layout/native-viewport-provider";
-import { WindowLayoutSurface, useTopBand, useVerticalBarUse } from "@/window-layout";
+import { WindowChromeProvider, WindowChromeSafeArea } from "@/utils/desktop-window";
+import { WindowLayoutSurface, useVerticalBarUse } from "@/window-layout";
 import { getStatus } from "./client/engine";
 import { WideChatProbe } from "./client/probe";
 
@@ -53,7 +54,8 @@ function geometry(edge: "trailing" | "none") {
     verticalBar: edge === "trailing" ? { x: width - 44, y: 100, width: 44, height: 300 } : null,
     topBar: { x: 0, y: TOP_BAR_Y, width, height: 44 },
     safeAreaInsets: { top: 0, left: 0, bottom: 0, right: edge === "trailing" ? BAR : 0 },
-    occlusions: [],
+    // The clock and status icons in the column, margins included.
+    occlusions: [{ x: width - BAR, y: 0, width: BAR, height: 150 }],
     divisions: [],
   };
 }
@@ -67,18 +69,21 @@ function TestNavigator(props: { initialRouteName: string; children: ReactNode })
 const Stack = createNavigatorFactory(TestNavigator as any)() as any;
 
 /**
- * A screen that reports what its header would read: whether its buttons go in the bar, its top
- * inset, and how much of the top-right corner it has to keep clear.
+ * A screen that reports what its header would read: whether its buttons go in the bar and its
+ * top inset. Next to it, Paseo's window chrome safe areas as headers use them (inline, keeping
+ * clear of the top-right corner) and as the phone sidebar does (a gap below it).
  */
 function Screen({ label }: { label: string }) {
   const barUse = useVerticalBarUse("center");
   const { top } = useSafeAreaInsets();
-  const clear = useTopBand()?.trailingObstruction?.width ?? 0;
-  const dataSet = { bar: barUse === "nothing" ? "no" : "yes", top: String(top), clear: String(clear) };
   return (
-    <Text testID="screen" dataSet={dataSet}>
-      {label}
-    </Text>
+    <>
+      <Text testID="screen" dataSet={{ bar: barUse === "nothing" ? "no" : "yes", top: String(top) }}>
+        {label}
+      </Text>
+      <WindowChromeSafeArea placement="inline" testID="header-row" />
+      <WindowChromeSafeArea placement="below" testID="sidebar-gap" />
+    </>
   );
 }
 
@@ -126,7 +131,13 @@ async function render(options: RenderOptions = {}) {
     root.render(
       <NavigationContainer ref={navigation}>
         <SafeAreaInsetsContext.Provider value={insets}>
-          {provider ? <WindowLayoutProvider key={providerKey}>{surface}</WindowLayoutProvider> : surface}
+          {provider ? (
+            <WindowLayoutProvider key={providerKey}>
+              <WindowChromeProvider>{surface}</WindowChromeProvider>
+            </WindowLayoutProvider>
+          ) : (
+            surface
+          )}
         </SafeAreaInsetsContext.Provider>
       </NavigationContainer>,
     ),
@@ -153,13 +164,19 @@ function layout() {
     padding: screen ? `${padding}px` : null,
     bar: screen?.dataset.bar ?? null,
     top: screen?.dataset.top ?? null,
-    clear: screen?.dataset.clear ?? null,
+    clear: style("header-row")?.paddingRight ?? null,
+    gap: style("sidebar-gap")?.height ?? null,
   };
 }
 
+function style(testID: string) {
+  const node = container.querySelector(`[data-testid="${testID}"]`);
+  return node ? getComputedStyle(node) : null;
+}
+
 const top = String(TOP_BAR_Y);
-const NORMAL = { padding: `${BAR}px`, bar: "yes", top, clear: "0" };
-const WIDE = { padding: "0px", bar: "no", top, clear: String(BAR) };
+const NORMAL = { padding: `${BAR}px`, bar: "yes", top, clear: "0px", gap: "0px" };
+const WIDE = { padding: "0px", bar: "no", top, clear: `${BAR}px`, gap: "0px" };
 
 afterEach(async () => {
   await act(async () => root.render(null));

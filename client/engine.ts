@@ -38,6 +38,8 @@ export interface Geometry {
   divisions: unknown;
   /** Where a top bar rests, sent from Paseo 0.21. */
   topBar?: Rect | null;
+  /** System regions such as the clock and status icons, sent from Paseo 0.21. */
+  occlusions?: Rect[];
   /** The system insets, sent with the geometry from Paseo 0.21. */
   safeAreaInsets?: Insets | null;
 }
@@ -331,9 +333,14 @@ function withoutTrailingBar(original: Geometry): Geometry {
   if (bar && top === bar.y && top > insets.top) {
     // Paseo starts the header at the top bar beside a vertical bar. Without one it does that only
     // for a top band: a system top below the top bar's start. The band then ends where the clock
-    // column starts, and Paseo keeps headers clear of everything past its end.
-    const columnStart = original.bounds.width - insets.right;
-    next.topBar = { ...bar, width: Math.min(bar.width, columnStart - bar.x) };
+    // column starts, and Paseo keeps headers clear of everything past its end. Headers use only
+    // the band's width; the phone sidebar leaves a gap of its height, made of the top bar and
+    // the clock column's occlusions. So the band has no height and those occlusions go.
+    const end = Math.min(bar.x + bar.width, original.bounds.width - insets.right);
+    next.topBar = { ...bar, width: end - bar.x, height: 0 };
+    next.occlusions = original.occlusions?.filter(
+      (frame) => frame.x + frame.width <= end || frame.y >= bar.y + bar.height,
+    );
     next.safeAreaInsets.top = bar.y + 1;
   }
   return next;
