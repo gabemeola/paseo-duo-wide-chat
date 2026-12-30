@@ -1,17 +1,25 @@
 import type { PluginSidebarItemProps } from "@getpaseo/plugin/client";
-import { useContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import {
   attach,
   geometryChanged,
   giveUp,
+  overlayChanged,
   mountProbe,
   routeChanged,
   setCompact,
   subscribeTargets,
   unmountProbe,
+  viewportChanged,
+  type Overlay,
   type Targets,
+  type Viewport,
 } from "./engine";
+
+// Stand-ins for Paseo versions without these contexts, so the hooks above stay unconditional.
+const NoViewport = createContext<Viewport | null>(null);
+const NoOverlay = createContext<Overlay | null>(null);
 
 /** Paseo can mount the sidebar before iOS reports the window geometry, so the search retries. */
 const SEARCH_INTERVAL_MS = 1000;
@@ -67,6 +75,11 @@ export function WideChatProbe({ layout }: Pick<PluginSidebarItemProps, "layout">
 
 function Watcher({ targets }: { targets: Targets }) {
   const geometry = useContext(targets.context);
+  const viewport = useContext(targets.viewport ?? NoViewport);
+  const overlay = useContext(targets.overlay ?? NoOverlay);
+  // Order matters: the top inset for the real geometry must be known before widening.
+  useEffect(() => viewportChanged(viewport), [viewport]);
+  useEffect(() => overlayChanged(overlay), [overlay]);
   useEffect(geometryChanged, [geometry]);
   useEffect(() => {
     const { navigation } = targets;

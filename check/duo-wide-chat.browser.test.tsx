@@ -1,8 +1,10 @@
 // Runs inside a Paseo checkout (check/run.sh copies it to packages/app/src/__duo-wide-chat__/).
-// Paseo's real native viewport provider, WindowLayoutSurface and WindowLayoutActions render in
-// Chromium under a real React Navigation container; only the native geometry probe is stubbed.
-// The plugin's own probe component then has to find and drive them, as it does in the app.
-import React, { act, type ReactNode } from "react";
+// Paseo's real native viewport provider and WindowLayoutSurface render in Chromium under a real
+// React Navigation container, and screens ask Paseo's own useVerticalBarUse where their buttons
+// go. Only the native geometry probe is stubbed, and the phone sidebar's leading region and
+// effective overlay contexts are stand-ins with the same shape and nesting as Paseo's. The plugin's own probe component then has to find and drive
+// them, as it does in the app. Needs Paseo 0.23 or later.
+import React, { act, createContext, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { PortalProvider } from "@gorhom/portal";
 import {
@@ -13,10 +15,10 @@ import {
   useNavigationBuilder,
 } from "@react-navigation/native";
 import { Text } from "react-native";
-import { SafeAreaInsetsContext } from "react-native-safe-area-context";
+import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 import { afterEach, expect, it, vi } from "vitest";
 import { NativeViewportProviderView } from "@/shell-layout/native-viewport-provider";
-import { WindowLayoutActions, WindowLayoutActionsHost, WindowLayoutSurface } from "@/window-layout";
+import { WindowLayoutSurface, useVerticalBarUse } from "@/window-layout";
 import { getStatus } from "./client/engine";
 import { WideChatProbe } from "./client/probe";
 
@@ -38,19 +40,32 @@ function WindowLayoutProvider({ children }: { children: ReactNode }) {
 }
 
 const BAR = 84;
+/** Where the top bar rests on the Duo cover screen; Paseo uses it as the top inset there. */
+const TOP_BAR_Y = 26;
 const insets = { top: 0, left: 0, right: BAR, bottom: 0 };
 const fill = { flex: 1 };
 
+/** The geometry iOS reports on the Duo cover screen, including the system insets (0.21+). */
 function geometry(edge: "trailing" | "none") {
   const { innerWidth: width, innerHeight: height } = window;
   return {
     bounds: { x: 0, y: 0, width, height },
     verticalBarEdge: edge,
     verticalBar: edge === "trailing" ? { x: width - 44, y: 100, width: 44, height: 300 } : null,
+    topBar: { x: 0, y: TOP_BAR_Y, width: width - BAR, height: 44 },
+    safeAreaInsets: { top: 0, left: 0, bottom: 0, right: edge === "trailing" ? BAR : 0 },
     occlusions: [],
     divisions: [],
   };
 }
+
+/**
+ * Same shape and nesting as Paseo's LeadingRegionContext and EffectiveOverlayContext. On a phone
+ * the leading region is always a visible overlay; the effective overlay says whether it's open.
+ */
+const LEADING = { placement: "overlay", visible: true, interactive: true, footerRowWidth: 300 };
+const LeadingRegion = createContext(LEADING);
+const EffectiveOverlay = createContext<"none" | "leading" | "trailing">("none");
 
 function TestNavigator(props: { initialRouteName: string; children: ReactNode }) {
   const { state, descriptors, NavigationContent } = useNavigationBuilder(StackRouter, props);
@@ -59,15 +74,23 @@ function TestNavigator(props: { initialRouteName: string; children: ReactNode })
 // oxlint-disable-next-line typescript/no-explicit-any -- a test navigator needs no typed params.
 const Stack = createNavigatorFactory(TestNavigator as any)() as any;
 
-function Workspace() {
+/** A screen that reports what its header would: whether buttons go in the bar, and its top inset. */
+function Screen({ label }: { label: string }) {
+  const barUse = useVerticalBarUse("center");
+  const { top } = useSafeAreaInsets();
   return (
-    <>
-      <Text testID="screen">Chat</Text>
-      <WindowLayoutActions active>
-        <Text>Explorer</Text>
-      </WindowLayoutActions>
-    </>
+    <Text testID="screen" dataSet={{ bar: barUse === "nothing" ? "no" : "yes", top: String(top) }}>
+      {label}
+    </Text>
   );
+}
+
+function Workspace() {
+  return <Screen label="Chat" />;
+}
+
+function NewWorkspace() {
+  return <Screen label="New workspace" />;
 }
 
 function Settings() {
@@ -86,19 +109,25 @@ interface RenderOptions {
   provider?: boolean;
   /** A new key remounts Paseo's layout provider and everything under it. */
   providerKey?: string;
+  /** The phone sidebar is open over the current screen. */
+  sidebarOpen?: boolean;
 }
 
 async function render(options: RenderOptions = {}) {
   const { probe = true, compact = true, provider = true, providerKey = "a" } = options;
   const surface = (
     <PortalProvider>
-      <WindowLayoutActionsHost />
       <WindowLayoutSurface compact={compact} style={fill}>
         <Stack.Navigator initialRouteName="workspace">
           <Stack.Screen name="workspace" component={Workspace} initialParams={{ workspaceId: "w1" }} />
+          <Stack.Screen name="new" component={NewWorkspace} />
           <Stack.Screen name="settings" component={Settings} />
         </Stack.Navigator>
-        {probe ? <WideChatProbe layout={{ compact, platform: "ios" }} /> : null}
+        <LeadingRegion.Provider value={LEADING}>
+          <EffectiveOverlay.Provider value={options.sidebarOpen ? "leading" : "none"}>
+            {probe ? <WideChatProbe layout={{ compact, platform: "ios" }} /> : null}
+          </EffectiveOverlay.Provider>
+        </LeadingRegion.Provider>
       </WindowLayoutSurface>
     </PortalProvider>
   );
@@ -117,22 +146,28 @@ async function emit(edge: "trailing" | "none") {
   await act(async () => native.emit?.(geometry(edge)));
 }
 
-async function go(route: "workspace" | "settings") {
+async function go(route: "workspace" | "new" | "settings") {
   await act(async () => navigation.navigate(route as never));
 }
 
-/** The screen's padding against the bar, and whether the workspace buttons sit in the bar. */
+/** The screen's padding against the bar, whether its buttons use the bar, and its top inset. */
 function layout() {
-  const screen = container.querySelector('[data-testid="screen"]');
-  const surface = screen?.parentElement;
+  const screen = container.querySelector<HTMLElement>('[data-testid="screen"]');
+  // WindowLayoutSurface is one of the screen's ancestors; it's the only one that pads.
+  let padding = 0;
+  for (let node = screen?.parentElement; node && node !== container; node = node.parentElement) {
+    padding = Math.max(padding, parseFloat(getComputedStyle(node).paddingRight) || 0);
+  }
   return {
-    padding: surface ? getComputedStyle(surface).paddingRight : null,
-    barButtons: document.querySelectorAll('[data-testid="workspace-vertical-actions"]').length,
+    padding: screen ? `${padding}px` : null,
+    bar: screen?.dataset.bar ?? null,
+    top: screen?.dataset.top ?? null,
   };
 }
 
-const NORMAL = { padding: `${BAR}px`, barButtons: 1 };
-const WIDE = { padding: "0px", barButtons: 0 };
+const top = String(TOP_BAR_Y);
+const NORMAL = { padding: `${BAR}px`, bar: "yes", top };
+const WIDE = { padding: "0px", bar: "no", top };
 
 afterEach(async () => {
   await act(async () => root.render(null));
@@ -147,14 +182,27 @@ it("widens the compact workspace screen and restores the bar elsewhere", async (
   expect(getStatus().kind).toBe("working");
 
   await go("settings");
-  await expect.poll(layout).toEqual({ padding: `${BAR}px`, barButtons: 0 });
+  await expect.poll(layout).toMatchObject({ padding: `${BAR}px` });
   expect(getStatus().kind).toBe("working");
+
+  await go("new");
+  await expect.poll(layout).toEqual(WIDE);
 
   await go("workspace");
   await expect.poll(layout).toEqual(WIDE);
 
   // A fold or rotation publishes fresh native geometry with the bar again.
   await emit("trailing");
+  await expect.poll(layout).toEqual(WIDE);
+});
+
+it("keeps Paseo's layout while the phone sidebar is open over a chat", async () => {
+  await render();
+  await emit("trailing");
+  await expect.poll(layout, { timeout: 5000 }).toEqual(WIDE);
+  await render({ sidebarOpen: true });
+  await expect.poll(layout).toEqual(NORMAL);
+  await render({ sidebarOpen: false });
   await expect.poll(layout).toEqual(WIDE);
 });
 
@@ -181,12 +229,12 @@ it("leaves wide layouts alone", async () => {
   await render({ compact: false });
   await emit("trailing");
   await expect.poll(() => getStatus().kind, { timeout: 5000 }).toBe("working");
-  expect(layout()).toEqual(NORMAL);
+  expect(layout()).toMatchObject({ padding: `${BAR}px`, bar: "yes" });
 });
 
 it("does nothing, without errors, when Paseo's window layout is missing", async () => {
   await render({ provider: false });
   await new Promise((resolve) => setTimeout(resolve, 2500));
   expect(getStatus().kind).toBe("searching");
-  expect(layout()).toEqual({ padding: "0px", barButtons: 0 });
+  expect(layout()).toMatchObject({ padding: `${BAR}px`, bar: "no" });
 });

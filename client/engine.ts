@@ -3,23 +3,46 @@
 // - Paseo keeps the window geometry iOS reports in useState and provides that same object through
 //   WindowLayoutContext. In 0.19 the state lived in WindowLayoutProvider
 //   (window-layout/index.ios.tsx); from 0.21 it lives in AtomicNativeViewportProvider
-//   (shell-layout/native-viewport-provider.tsx), a few components above the context provider. Publishing a copy without the
-//   trailing vertical bar makes Paseo lay out as if iOS reported none: workspace buttons in the
-//   header and no side padding.
-// - React Navigation's container tells us whether a workspace (chat) screen is showing. Other
-//   screens get the original geometry, so they keep clearing the bar.
+//   (shell-layout/native-viewport-provider.tsx), a few components above the context provider.
+//   Publishing a copy without the trailing vertical bar makes Paseo lay out as if iOS reported
+//   none: workspace buttons in the header. From 0.23 Paseo always pads by the horizontal safe
+//   area, so the copy also zeroes the right inset, keeping the top Paseo resolved for the real
+//   geometry.
+// - React Navigation's container tells us whether a chat (a workspace or New workspace) is
+//   showing, and from 0.23 the effective overlay context (just inside the leading region
+//   provider) tells us whether the phone sidebar is open over it. Other screens and the open sidebar get the original geometry, so they keep using
+//   the bar.
 //
 // Every step can fail on a future Paseo or React Native release. When one does, the engine
 // restores the original geometry, stops, and reports why on the status screen.
 import type { Context } from "react";
 
+interface Insets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
 export interface Geometry {
   verticalBarEdge: string;
   verticalBar: unknown;
   divisions: unknown;
+  /** The system insets, sent with the geometry from Paseo 0.21. */
+  safeAreaInsets?: Insets | null;
 }
 
+/** Paseo's resolved viewport (0.21+). `windowLayout` is the geometry it was computed from. */
+export interface Viewport {
+  safeArea: Insets;
+  windowLayout?: Geometry | null;
+}
+
+/** Paseo's open overlay (0.23+): "leading" while the phone sidebar is open. */
+export type Overlay = "none" | "leading" | "trailing";
+
 interface Route {
+  name?: string;
   params?: Record<string, unknown>;
 }
 
@@ -52,6 +75,8 @@ export interface Targets {
   read(): Geometry;
   publish(geometry: Geometry): void;
   navigation: Navigation;
+  viewport: Context<Viewport | null> | null;
+  overlay: Context<Overlay | null> | null;
 }
 
 /**
@@ -78,7 +103,10 @@ let targets: Targets | null = null;
 let probeNode: unknown = null;
 let probes = 0;
 let compact = false;
-let onWorkspace = false;
+let onChat = false;
+let sidebarOpen = false;
+/** The top inset Paseo resolved for the original geometry, from its viewport. */
+let originalTop: number | null = null;
 let original: Geometry | null = null;
 let stopReason: string | null = null;
 let foundThisSession = false;
@@ -119,6 +147,36 @@ function isGeometry(value: unknown): value is Geometry {
   );
 }
 
+function isViewport(value: unknown): value is Viewport {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "windowLayout" in value &&
+    "safeArea" in value &&
+    "fontScale" in value
+  );
+}
+
+/** The sidebar's region geometry; only it has `footerRowWidth`. Always "visible" on a phone. */
+function isLeadingRegion(value: unknown): boolean {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "footerRowWidth" in value &&
+    "placement" in value &&
+    "visible" in value
+  );
+}
+
+function isOverlay(value: unknown): value is Overlay {
+  return value === "none" || value === "leading" || value === "trailing";
+}
+
+/** A context provider fiber: in React 19 its type is the context object itself. */
+function isContextFiber(node: Fiber): boolean {
+  return typeof node.type === "object" && node.type !== null && "_currentValue" in node.type;
+}
+
 function isNavigation(value: unknown): value is Navigation {
   if (typeof value !== "object" || value === null) return false;
   const candidate = value as Partial<Navigation>;
@@ -153,7 +211,7 @@ function geometryState(context: Context<Geometry | null>, queue: HookQueue) {
 const STATE_SEARCH_DEPTH = 12;
 
 /** The state hook holding the exact geometry object `provider` provides, in an ancestor. */
-function findGeometryState(provider: Fiber): Omit<Targets, "navigation"> | null {
+function findGeometryState(provider: Fiber): GeometryState | null {
   const provided = provider.memoizedProps?.value;
   let node = provider.return;
   for (let depth = 0; node && depth < STATE_SEARCH_DEPTH; depth += 1, node = node.return) {
@@ -175,15 +233,27 @@ function hookList(node: Fiber): Hook | null {
     : null;
 }
 
+type GeometryState = Omit<Targets, "navigation" | "viewport" | "overlay">;
+
+/** Walks to the root: the navigation container sits near it, above everything else. */
 function findTargets(fiber: Fiber | null): Targets | null {
-  let geometry: Omit<Targets, "navigation"> | null = null;
+  let geometry: GeometryState | null = null;
   let navigation: Navigation | null = null;
-  for (let node = fiber; node && !(geometry && navigation); node = node.return) {
+  let viewport: Context<Viewport | null> | null = null;
+  let overlay: Context<Overlay | null> | null = null;
+  // The closest overlay-valued context below the leading region provider is the effective one.
+  let overlayCandidate: Context<Overlay | null> | null = null;
+  for (let node = fiber; node; node = node.return) {
     const value = node.memoizedProps?.value;
     if (!navigation && isNavigation(value)) navigation = value;
     if (!geometry && isGeometry(value)) geometry = findGeometryState(node);
+    if (!viewport && isViewport(value)) viewport = node.type as Context<Viewport | null>;
+    if (!overlay && isContextFiber(node) && isOverlay(value)) {
+      overlayCandidate = node.type as Context<Overlay | null>;
+    }
+    if (!overlay && isLeadingRegion(value)) overlay = overlayCandidate;
   }
-  return geometry && navigation ? { ...geometry, navigation } : null;
+  return geometry && navigation ? { ...geometry, navigation, viewport, overlay } : null;
 }
 
 function stop(reason: string) {
@@ -263,14 +333,23 @@ function reconcile() {
   if (!withoutBar.has(current)) original = current;
   if (!original) return;
   const hasBar = original.verticalBarEdge === "trailing" && original.verticalBar != null;
-  const wanted = compact && onWorkspace && hasBar;
+  const wanted = compact && onChat && !sidebarOpen && hasBar;
   if (wanted && !withoutBar.has(current)) {
-    const next = { ...original, verticalBarEdge: "none", verticalBar: null };
+    const next = withoutTrailingBar(original);
     withoutBar.add(next);
     publish(next);
   } else if (!wanted && withoutBar.has(current)) {
     publish(original);
   }
+}
+
+function withoutTrailingBar(original: Geometry): Geometry {
+  const next: Geometry = { ...original, verticalBarEdge: "none", verticalBar: null };
+  const insets = original.safeAreaInsets;
+  if (insets) {
+    next.safeAreaInsets = { ...insets, right: 0, top: originalTop ?? insets.top };
+  }
+  return next;
 }
 
 /** A probe mounted. Starts the engine afresh, so hiding and showing the item retries after a stop. */
@@ -286,12 +365,13 @@ export function unmountProbe() {
   probes -= 1;
   if (probes > 0) return;
   guard(() => {
-    onWorkspace = false;
+    onChat = false;
     reconcile();
   });
   targets = null;
   probeNode = null;
   original = null;
+  originalTop = null;
   updateStatus();
 }
 
@@ -323,7 +403,23 @@ export function geometryChanged() {
 export function routeChanged(navigation: Navigation) {
   guard(() => {
     refreshTargets();
-    onWorkspace = typeof navigation.getCurrentRoute()?.params?.workspaceId === "string";
+    const route = navigation.getCurrentRoute();
+    onChat = typeof route?.params?.workspaceId === "string" || route?.name === "new";
+    reconcile();
+  });
+}
+
+/** Paseo's resolved viewport changed. Remembers the top inset it chose for the real geometry. */
+export function viewportChanged(viewport: Viewport | null) {
+  guard(() => {
+    const layout = viewport?.windowLayout;
+    if (viewport && layout && !withoutBar.has(layout)) originalTop = viewport.safeArea.top;
+  });
+}
+
+export function overlayChanged(overlay: Overlay | null) {
+  guard(() => {
+    sidebarOpen = overlay === "leading";
     reconcile();
   });
 }

@@ -12,7 +12,7 @@ Since Paseo v0.16.0, the cover screen keeps a column on the right for the iOS cl
 - The chat and composer use the full width. The composer goes from 349 to 433 points wide.
 - The clock overlaps the top-right corner of the chat.
 
-Only the chat changes. Settings, the sidebar's close button and other screens still leave room for the clock column. Unfolded layouts stay as they are.
+Only the chat and New workspace screens change. The sidebar (the workspace list), Settings and other screens keep Paseo's iPhone Duo layout, with their buttons in the clock column. Unfolded layouts stay as they are.
 
 ## Screenshots
 
@@ -63,7 +63,7 @@ Paseo has no plugin API for this, so the plugin reaches into React's tree. Some 
 2. From that item's view, it walks up React's tree to:
    - the component that holds the window geometry iOS reports, in `useState`. It's a few levels above `WindowLayoutContext`: `AtomicNativeViewportProvider` in Paseo 0.21, `WindowLayoutProvider` in 0.19;
    - React Navigation's container, which says which screen is showing.
-3. On a workspace screen in a compact layout, it sets that state to a copy of the geometry without the trailing vertical bar. Paseo then lays out as if iOS reported no bar. On any other screen it sets the original back.
+3. On a workspace or New workspace screen in a compact layout, it sets that state to a copy of the geometry without the trailing vertical bar and with no right safe-area inset, keeping the top inset Paseo chose. Paseo then lays out as if iOS reported no bar. On any other screen, and while the phone sidebar is open (Paseo's effective overlay context is `leading`, from 0.23), it sets the original back.
 
 The plugin stops when:
 
@@ -96,7 +96,7 @@ The first run installs Paseo's dependencies and downloads Chromium, which takes 
 
 When a release passes, put its tag in `check/baseline`.
 
-The test needs Paseo 0.21 or later, where the native viewport provider takes its geometry probe as a prop. The plugin itself still supports 0.19; to check that, run the test from tag `v1.1.0` against a 0.19 release.
+The test needs Paseo 0.23 or later: it asks Paseo's `useVerticalBarUse` where the buttons go. The plugin itself still supports 0.19 and 0.21; to check those, run the test from tag `v1.2.0` against 0.21 or from `v1.1.0` against 0.19.
 
 What the check doesn't cover:
 

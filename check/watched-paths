@@ -6,6 +6,14 @@ packages/app/src/shell-layout/native-viewport-provider.tsx
 packages/app/src/shell-layout/viewport-provider.native.tsx
 packages/app/src/shell-layout/viewport-model.ts
 packages/app/src/shell-layout/solver.ts
+# From 0.23: the vertical bar's use per region, and the shell providers. The effective overlay
+# context (open phone sidebar) sits just inside the leading region provider.
+packages/app/src/window-layout/vertical-bar-model.ts
+packages/app/src/window-layout/vertical-bar-slot.tsx
+packages/app/src/shell-layout/provider.tsx
+packages/app/src/shell-layout/types.ts
+# The New workspace route is a chat screen too.
+packages/app/src/app/new.tsx
 # The compact sidebar stays mounted (RegionSlot never unmounts it), which keeps the probe running.
 packages/app/src/app/_layout.tsx
 packages/app/src/shell-layout/region-slot.tsx
