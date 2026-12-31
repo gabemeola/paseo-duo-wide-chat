@@ -337,6 +337,7 @@ interface NativeView {
   parentElement?: NativeView | null;
   firstElementChild?: NativeView | null;
   lastElementChild?: NativeView | null;
+  nextElementSibling?: NativeView | null;
   setNativeProps?(props: { style: { marginRight: number } }): void;
 }
 
@@ -358,7 +359,7 @@ function sidebarHeader(view: NativeView | null) {
   }
 }
 
-/** Give just the logo row the same clearance as the chat header. */
+/** Give the logo row and optional usage strip the same clearance as the chat header. */
 export function insetSidebarControls(geometry: Geometry | null) {
   if (!geometry?.topBar || !withoutBar.has(geometry)) return;
   const { x, width } = geometry.topBar;
@@ -369,8 +370,18 @@ export function insetSidebarControls(geometry: Geometry | null) {
   guard(() => {
     const row = sidebarHeader(probeNode as NativeView | null);
     if (!row?.setNativeProps) return;
-    row.setNativeProps({ style: { marginRight } });
-    restore = () => row.setNativeProps?.({ style: { marginRight: 0 } });
+    // Inset the strip around the full-width usage button so Paseo can refit its meters.
+    // When Usage is hidden, the next sibling is the Plugins group instead.
+    const strip = row.parentElement?.nextElementSibling;
+    const rows = [row];
+    if (strip && viewId(strip.firstElementChild?.firstElementChild) === "sidebar-usage") {
+      rows.push(strip);
+    }
+    const setMargin = (value: number) => {
+      for (const target of rows) target.setNativeProps?.({ style: { marginRight: value } });
+    };
+    setMargin(marginRight);
+    restore = () => setMargin(0);
   });
   return restore;
 }

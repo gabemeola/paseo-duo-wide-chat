@@ -23,8 +23,9 @@ packages/app/src/shell-layout/region-slot.tsx
 # Sidebar header items render the plugin's component; a collapsed Plugins group unmounts them.
 packages/app/src/plugins/sidebar-items/
 packages/app/src/components/sidebar/sidebar-nav-rows.tsx
-# The phone list's logo and top controls identify the row that clears the clock.
+# The phone list's logo row and optional usage strip clear the clock.
 packages/app/src/components/sidebar/phone/index.tsx
+packages/app/src/usage/sidebar-item.tsx
 packages/app/src/components/sidebar/phone/internal/plugins-group.tsx
 # The workspace route's workspaceId param marks a chat screen.
 packages/app/src/app/h/[serverId]/workspace/

@@ -30,15 +30,40 @@ import type { ShellIntent } from "@/shell-layout/types";
 import type { PluginSidebarNavItem } from "@/sidebar-nav";
 import { usePanelStore } from "@/stores/panel-store";
 import { selectPresentedMobilePanel } from "@/stores/panel-store/state";
+import { UsageItemButton } from "@/usage/sidebar-item";
+import type { UsageSidebarItemState } from "@/usage/pinned";
 import { WindowLayoutSurface, useVerticalBarUse } from "@/window-layout";
 import { WideChatProbe } from "./client/probe";
 
 vi.stubGlobal("React", React);
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
+let showUsage = false;
+const usage: UsageSidebarItemState = {
+  kind: "summary",
+  complete: true,
+  sources: [{
+    key: "account",
+    icon: null,
+    tag: null,
+    hasError: false,
+    values: ["5h", "wk"].map((key) => ({
+      key,
+      label: `Usage ${key}`,
+      valueText: "98%",
+      shortLabel: key,
+      compactLabel: key,
+      meter: { percent: 98, tone: "default" },
+    })),
+  }],
+};
+
 vi.mock(import("@/usage"), async (original) => ({
   ...(await original()),
-  useUsageInSidebar: () => ({ inSidebar: false, setInSidebar: vi.fn() }),
+  useUsageInSidebar: () => ({ inSidebar: showUsage, setInSidebar: vi.fn() }),
+  UsageSidebarItem: () => (
+    <UsageItemButton label="Usage" state={usage} errorLabel="Error" onPress={vi.fn()} />
+  ),
 }));
 vi.mock(import("@/plugins/sidebar-items"), async (original) => ({
   ...(await original()),
@@ -189,7 +214,8 @@ document.body.appendChild(container);
 const root = createRoot(container);
 const initialPanels = usePanelStore.getState();
 
-async function render({ header = false } = {}) {
+async function render({ header = false, withUsage = false } = {}) {
+  showUsage = withUsage;
   usePanelStore.setState({ mobilePanel: { target: "agent", revision: 0 } });
   await act(async () =>
     root.render(
@@ -220,14 +246,17 @@ async function render({ header = false } = {}) {
   );
   if (header) {
     // Fabric exposes the committed testID on the instance handle. React Native Web uses
-    // data-testid instead. Only the logo row needs the native style bridge.
+    // data-testid instead. Simulate native style updates on the two header rows.
     const logo = container.querySelector<HTMLElement>('[data-testid="sidebar-phone-logo"]')!;
-    const row = logo.parentElement!;
-    Object.assign(row, {
-      setNativeProps({ style }: { style: { marginRight: number } }) {
-        row.style.marginRight = `${style.marginRight}px`;
-      },
-    });
+    const trigger = container.querySelector('[data-testid="sidebar-usage"]');
+    for (const row of [logo.parentElement, trigger?.parentElement?.parentElement]) {
+      if (!row) continue;
+      Object.assign(row, {
+        setNativeProps({ style }: { style: { marginRight: number } }) {
+          row.style.marginRight = `${style.marginRight}px`;
+        },
+      });
+    }
   }
   await act(async () => native.emit?.(geometry()));
 }
@@ -290,6 +319,30 @@ it("keeps the sidebar controls left of the clock without narrowing the list", as
   await expect.poll(layout).toBe("wide");
   expect(logo.getBoundingClientRect().left).toBe(left);
   expect(getComputedStyle(row).marginRight).toBe(`${BAR + 12}px`);
+});
+
+it("fits both usage meters and labels beside the clock without shifting their left edge", async () => {
+  await render({ header: true, withUsage: true });
+  await expect.poll(layout, { timeout: 5000 }).toBe("wide");
+  await panels(() => usePanelStore.getState().showMobileAgentList());
+  await expect.poll(lastSettle, SETTLED).toBe("agent-list: wide");
+
+  const button = container.querySelector('[data-testid="sidebar-usage"]')!;
+  const weekly = () => button.querySelectorAll('[data-testid="sidebar-usage-pinned-value"]')[1];
+  await expect.poll(() => weekly()?.textContent).toContain("wk");
+  expect(button.querySelectorAll('[data-testid="sidebar-usage-meter"]')).toHaveLength(2);
+  const { left, right } = button.getBoundingClientRect();
+  expect(right).toBeLessThanOrEqual(window.innerWidth - BAR);
+  expect(weekly().getBoundingClientRect().right).toBeLessThanOrEqual(right);
+
+  await act(async () => native.emit?.(geometry(BAR + 12)));
+  await expect.poll(() => button.getBoundingClientRect().right).toBe(right - 12);
+  expect(button.getBoundingClientRect().left).toBe(left);
+  expect(weekly().getBoundingClientRect().right).toBeLessThanOrEqual(right - 12);
+  await act(async () => useSidebarCollapsedSectionsStore.setState({ collapsedPlugins: true }));
+  expect(getComputedStyle(button.parentElement!.parentElement!).marginRight).toBe("0px");
+  await act(async () => useSidebarCollapsedSectionsStore.setState({ collapsedPlugins: false }));
+  await expect.poll(() => button.getBoundingClientRect().right).toBe(right - 12);
 });
 
 it("keeps the chat and the list wide while the list opens and closes", async () => {

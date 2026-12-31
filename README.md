@@ -12,7 +12,7 @@ Since Paseo v0.16.0, the cover screen keeps a column on the right for the iOS cl
 - The chat and composer use the full width. The composer goes from 349 to 433 points wide.
 - The clock overlaps the top-right corner of the chat.
 
-The chat and New workspace headers stop short of the clock and camera. The workspace list opened over them stays wide. The plugin moves the filter and host buttons left of the clock and leaves the bottom controls in place. Settings and other screens keep Paseo's iPhone Duo layout, with their buttons in the clock column. Unfolded layouts stay as they are.
+The chat and New workspace headers stop short of the clock and camera. The workspace list opened over them stays wide. The filter and host buttons and the usage bar fit to the left of the clock. The bottom controls stay in place. Settings and other screens keep Paseo's iPhone Duo layout, with their buttons in the clock column. Unfolded layouts stay as they are.
 
 Requires Paseo 0.23 or later. For older Paseo versions, install `v1.2.0` (tested on 0.19 and 0.21) with `--ref v1.2.0`.
 
@@ -71,7 +71,7 @@ Paseo has no plugin API for this, so the plugin reaches into React's tree. Some 
    - React Navigation's container, which says which screen is showing.
 3. On a workspace or New workspace screen in a compact layout, it sets that state to a copy of the geometry without the trailing vertical bar and with no right safe-area inset, since Paseo pads every screen by it. Paseo then lays out as if iOS reported no clock column. The copy also shortens the top bar to end where the column starts and reports a system top just below the top bar. Paseo sees a top band, as on the unfolded screen, and headers stop short of the column. The band has no height and the column's occlusions are left out: the phone sidebar would otherwise start below the band, leaving a gap as tall as the clock and status icons. On any other screen it sets the original back.
 
-The workspace list stays wide throughout a swipe. The plugin finds the row containing `sidebar-phone-logo` and `sidebar-phone-top-capsule` and sets a right margin on that row alone. The margin comes from the top bar's measured clearance. If Paseo changes either identifier, the chat still widens but the sidebar buttons may overlap the clock again.
+The workspace list stays wide throughout a swipe. The plugin finds the row containing `sidebar-phone-logo` and `sidebar-phone-top-capsule` and gives it the same right margin as the chat header. If `sidebar-usage` appears just below it, the plugin applies that margin to the usage strip too. Paseo then sizes the meters to fit. If those identifiers change, the chat still widens but the affected controls may overlap the clock again.
 
 The plugin stops when:
 
@@ -94,7 +94,7 @@ The script clones Paseo into `.cache/paseo` and does two things:
 1. It lists what changed since the last validated release (`check/baseline`) in the code the plugin depends on (`check/watched-paths`), plus the React, React Native and React Navigation versions. If nothing there changed, the plugin almost certainly still works.
 2. It runs the tests in `check/` inside that checkout, in Chromium. They render Paseo's native viewport provider and `WindowLayoutSurface` under a React Navigation container. The tests simulate iOS geometry. The sidebar test uses Paseo's phone header with stand-ins for the menus, plugin host, usage settings and native style updates. The plugin's own code then has to:
    - widen the workspace and New workspace screens, with headers clear of the clock column;
-   - move the sidebar controls as the clock column changes width and remove the margin when Plugins collapses;
+   - fit the sidebar controls and usage meters beside the clock as the column changes width and remove the margin when Plugins collapses;
    - keep the layout unchanged while the list opens and closes, using Paseo's real shell layout and mobile panels providers;
    - put the column back on Settings;
    - keep up when a fold or rotation sends new geometry;
