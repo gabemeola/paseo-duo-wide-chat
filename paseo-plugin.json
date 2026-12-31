@@ -9,6 +9,6 @@
     "design/covers/turn-off.png"
   ],
   "requirements": {
-    "paseo": ">=0.19.0"
+    "paseo": ">=0.23.0"
   }
 }

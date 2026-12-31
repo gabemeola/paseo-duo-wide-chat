@@ -12,7 +12,9 @@ Since Paseo v0.16.0, the cover screen keeps a column on the right for the iOS cl
 - The chat and composer use the full width. The composer goes from 349 to 433 points wide.
 - The clock overlaps the top-right corner of the chat.
 
-Only the chat and New workspace screens change, and their headers stop short of the clock and camera. The workspace list keeps Paseo's iPhone Duo layout. It switches as the list starts opening and back once it has finished closing. Settings and other screens keep Paseo's iPhone Duo layout, with their buttons in the clock column. Unfolded layouts stay as they are.
+The chat and New workspace screens change, and their headers stop short of the clock and camera. The workspace list opened over them is wide too, and starts below the clock. Settings and other screens keep Paseo's iPhone Duo layout, with their buttons in the clock column. Unfolded layouts stay as they are.
+
+Requires Paseo 0.23 or later. For older Paseo versions, install `v1.2.0` (tested on 0.19 and 0.21) with `--ref v1.2.0`.
 
 ## Screenshots
 
@@ -38,6 +40,10 @@ paseo plugin install github:gabemeola/paseo-duo-wide-chat
 
 Open Paseo on the phone and allow the plugin when asked.
 
+## Keep the Plugins group expanded
+
+Paseo 0.23 lists plugin items in a **Plugins** group in the workspace list, and collapsing that group unloads them. The plugin runs from an invisible item in that group, so **collapsing Plugins turns the plugin off**, and the group looks the same open or collapsed. If the chat goes back to the narrow layout, open the workspace list and tap **Plugins** to expand it.
+
 ## Turn it off
 
 Hide **Wide chat on iPhone Duo** in **Settings → Sidebar**. The column comes back straight away. Show it again to turn the plugin back on.
@@ -48,22 +54,24 @@ The **Status** section on the plugin's page (**Settings → Plugins → Wide cha
 
 | Status      | Meaning                                                                                   |
 | ----------- | ----------------------------------------------------------------------------------------- |
-| Not running | No chat has been opened since the app started, or the sidebar item is hidden.             |
+| Not running | No chat has been opened since the app started, the Plugins group is collapsed, or the sidebar item is hidden. |
 | Starting    | Looking for Paseo's window layout. It retries for 30 seconds.                             |
 | Working     | It found Paseo's window layout and widens the chat on the cover screen.                    |
 | Stopped     | Something didn't match this Paseo version. The reason is shown, and the layout is restored. |
 
-Settings screens don't show the sidebar, so the plugin pauses while you're there. **Working** means it ran on a chat earlier in this session.
+Settings screens don't show the sidebar, so the plugin pauses while you're there. **Working** means it ran on a chat earlier in this session, and ends with what it saw on the last chat: whether the layout was compact, the vertical bar iOS reported, and whether the chat was widened.
 
 ## How it works
 
 Paseo has no plugin API for this, so the plugin reaches into React's tree. Some future Paseo release will break it. When that happens, it puts Paseo's normal layout back and reports **Stopped**.
 
-1. The plugin adds an invisible sidebar item. On iOS the compact sidebar stays mounted, so the item runs while the app is open.
+1. The plugin adds an invisible sidebar item. On iOS the compact sidebar stays mounted, so the item runs while the app is open, unless the Plugins group is collapsed.
 2. From that item's view, it walks up React's tree to:
-   - the component that holds the window geometry iOS reports, in `useState`. It's a few levels above `WindowLayoutContext`: `AtomicNativeViewportProvider` in Paseo 0.21, `WindowLayoutProvider` in 0.19;
+   - the component that holds the window geometry iOS reports, in `useState`: `AtomicNativeViewportProvider`, a few levels above `WindowLayoutContext`;
    - React Navigation's container, which says which screen is showing.
-3. On a workspace or New workspace screen in a compact layout, it sets that state to a copy of the geometry without the trailing vertical bar and with no right safe-area inset, keeping the top inset Paseo chose. Paseo then lays out as if iOS reported no bar. From 0.23 it also shortens the top bar to end where the clock column starts and reports a system top just below it, so Paseo sees a top band and keeps headers clear of the column, as on the unfolded screen. The band has no height and the column's occlusions are left out, because the phone sidebar leaves a gap that tall below it. On any other screen it sets the original back, and also while the workspace list is open (Paseo's settled panel store says `agent-list`, from 0.23). It switches as the list starts opening (Paseo's opening panel store says `agent-list`), while the list is still off screen, and back once the list has finished closing. Changing the list's width while it's on screen shifts it sideways for a moment.
+3. On a workspace or New workspace screen in a compact layout, it sets that state to a copy of the geometry without the trailing vertical bar and with no right safe-area inset, since Paseo pads every screen by it. Paseo then lays out as if iOS reported no clock column. The copy also shortens the top bar to end where the column starts and reports a system top just below the top bar. Paseo sees a top band, as on the unfolded screen: headers stop short of the column, and the workspace list starts below the clock. On any other screen it sets the original back.
+
+The workspace list opened over a chat stays wide. Its width follows the geometry, and Paseo moves it by that width while it slides or you swipe it. Switching layouts while it's on screen made it snap, shift sideways or break the swipe.
 
 The plugin stops when:
 
@@ -84,8 +92,10 @@ check/run.sh v0.20.0  # a specific tag, branch or commit
 The script clones Paseo into `.cache/paseo` and does two things:
 
 1. It lists what changed since the last validated release (`check/baseline`) in the code the plugin depends on (`check/watched-paths`), plus the React, React Native and React Navigation versions. If nothing there changed, the plugin almost certainly still works.
-2. It runs `check/duo-wide-chat.browser.test.tsx` inside that checkout, in Chromium. The test renders Paseo's real native viewport provider, `WindowLayoutSurface` and `WindowLayoutActions` under a real React Navigation container. Only the native geometry probe is stubbed. The plugin's own code then has to:
-   - widen the workspace screen;
+2. It runs the tests in `check/` inside that checkout, in Chromium. They render Paseo's real native viewport provider and `WindowLayoutSurface` under a real React Navigation container, and screens ask Paseo's `useVerticalBarUse` where their buttons go. Only the native geometry probe is stubbed. The plugin's own code then has to:
+   - widen the workspace and New workspace screens, with headers clear of the clock column;
+   - start the workspace list below the clock;
+   - keep the layout unchanged while the list opens and closes, using Paseo's real shell layout and mobile panels providers;
    - put the column back on Settings;
    - keep up when a fold or rotation sends new geometry;
    - turn off cleanly;
@@ -95,8 +105,6 @@ The script clones Paseo into `.cache/paseo` and does two things:
 The first run installs Paseo's dependencies and downloads Chromium, which takes a few minutes. Everything goes under `.cache/`, including the browser, so your shared Playwright cache isn't touched. After that a run takes about 10 seconds. GitHub Actions runs the check weekly against the latest release, on every push, and on demand with a chosen Paseo ref.
 
 When a release passes, put its tag in `check/baseline`.
-
-The test needs Paseo 0.23 or later: it asks Paseo's `useVerticalBarUse` where the buttons go. The plugin itself still supports 0.19 and 0.21; to check those, run the test from tag `v1.2.0` against 0.21 or from `v1.1.0` against 0.19.
 
 What the check doesn't cover:
 

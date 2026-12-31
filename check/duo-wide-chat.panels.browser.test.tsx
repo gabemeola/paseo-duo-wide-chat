@@ -3,7 +3,8 @@
 // shell layout solved from the panel store the way the app's AppShellLayoutProvider does it, the
 // mobile panels provider and its real slide, and the list as a MobilePanelOverlay with the
 // plugin's probe inside, like the phone sidebar. Only the native geometry probe is stubbed.
-// Needs Paseo 0.23 or later.
+// The list's width follows the geometry and Paseo slides it by that width, so the layout must
+// not change while the list is on screen. Needs Paseo 0.23 or later.
 import React, { act, useMemo, useRef, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -192,42 +193,30 @@ afterEach(async () => {
 
 const lastSettle = () => atSettle.at(-1);
 
-it("slides the list in with Paseo's layout, and widens the chat once the list has closed", async () => {
+it("keeps the chat and the list wide while the list opens and closes", async () => {
   await render();
   await expect.poll(layout, { timeout: 5000 }).toBe("wide");
 
   for (let round = 0; round < 2; round += 1) {
     await panels(() => usePanelStore.getState().showMobileAgentList());
-    // Switched as the list started opening, so nothing changes once it's open.
-    await expect.poll(lastSettle, SETTLED).toBe("agent-list: duo");
-    expect(layout()).toBe("duo");
+    await expect.poll(lastSettle, SETTLED).toBe("agent-list: wide");
+    expect(layout()).toBe("wide");
 
     await panels(() => usePanelStore.getState().showMobileAgent());
-    expect(layout()).toBe("duo");
-    // Still Paseo's layout until the list has slid away.
-    await expect.poll(lastSettle, SETTLED).toBe("agent: duo");
-    await expect.poll(layout, SETTLED).toBe("wide");
+    await expect.poll(lastSettle, SETTLED).toBe("agent: wide");
+    expect(layout()).toBe("wide");
   }
 });
 
-it("widens the chat after picking a workspace from the list", async () => {
+it("keeps the chat wide when picking a workspace from the list", async () => {
   await render();
   await expect.poll(layout, { timeout: 5000 }).toBe("wide");
 
   for (let round = 0; round < 2; round += 1) {
     await panels(() => usePanelStore.getState().showMobileAgentList());
-    await expect.poll(lastSettle, SETTLED).toBe("agent-list: duo");
+    await expect.poll(lastSettle, SETTLED).toBe("agent-list: wide");
     await panels(() => usePanelStore.getState().closeWorkspaceSidebar());
-    await expect.poll(lastSettle, SETTLED).toBe("agent: duo");
-    await expect.poll(layout, SETTLED).toBe("wide");
+    await expect.poll(lastSettle, SETTLED).toBe("agent: wide");
+    expect(layout()).toBe("wide");
   }
-});
-
-it("follows the list when it snaps open without sliding", async () => {
-  await render();
-  await expect.poll(layout, { timeout: 5000 }).toBe("wide");
-  await panels(() => usePanelStore.getState().snapMobileAgentList());
-  await expect.poll(layout, SETTLED).toBe("duo");
-  await panels(() => usePanelStore.getState().showMobileAgent());
-  await expect.poll(layout, SETTLED).toBe("wide");
 });

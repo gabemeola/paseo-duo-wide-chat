@@ -1,8 +1,7 @@
 // Runs inside a Paseo checkout (check/run.sh copies it to packages/app/src/__duo-wide-chat__/).
 // Paseo's real native viewport provider and WindowLayoutSurface render in Chromium under a real
 // React Navigation container, and screens ask Paseo's own useVerticalBarUse where their buttons
-// go, and Paseo's settled panel store says when the workspace list has finished sliding. Only
-// the native geometry probe is stubbed. The plugin's own probe component then has to find and drive
+// go. Only the native geometry probe is stubbed. The plugin's own probe component then has to find and drive
 // them, as it does in the app. Needs Paseo 0.23 or later.
 import React, { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -17,7 +16,6 @@ import {
 import { Text } from "react-native";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 import { afterEach, expect, it, vi } from "vitest";
-import { createSettledPanelStore, SettledPanelContext } from "@/mobile-panels/settled-panel";
 import { NativeViewportProviderView } from "@/shell-layout/native-viewport-provider";
 import { WindowChromeProvider, WindowChromeSafeArea } from "@/utils/desktop-window";
 import { WindowLayoutSurface, useVerticalBarUse } from "@/window-layout";
@@ -37,19 +35,19 @@ function GeometryProbe(props: { onGeometryChange: (event: never) => void }) {
 
 function WindowLayoutProvider({ children }: { children: ReactNode }) {
   return (
-    <NativeViewportProviderView probeComponent={GeometryProbe}>
-      {children}
-    </NativeViewportProviderView>
+    <NativeViewportProviderView probeComponent={GeometryProbe}>{children}</NativeViewportProviderView>
   );
 }
 
 const BAR = 84;
+/** Where the clock and signal icons end, margins included. */
+const CLOCK_BOTTOM = 150;
 /** Where the top bar rests on the Duo cover screen; Paseo uses it as the top inset there. */
 const TOP_BAR_Y = 26;
 const insets = { top: 0, left: 0, right: BAR, bottom: 0 };
 const fill = { flex: 1 };
 
-/** The geometry iOS reports on the Duo cover screen, including the system insets (0.21+). */
+/** The geometry iOS reports on the Duo cover screen, including the system insets. */
 function geometry(edge: "trailing" | "none") {
   const { innerWidth: width, innerHeight: height } = window;
   return {
@@ -57,23 +55,17 @@ function geometry(edge: "trailing" | "none") {
     verticalBarEdge: edge,
     verticalBar: edge === "trailing" ? { x: width - 44, y: 100, width: 44, height: 300 } : null,
     topBar: { x: 0, y: TOP_BAR_Y, width, height: 44 },
-    safeAreaInsets: {
-      top: 0,
-      left: 0,
-      bottom: 0,
-      right: edge === "trailing" ? BAR : 0,
-    },
+    safeAreaInsets: { top: 0, left: 0, bottom: 0, right: edge === "trailing" ? BAR : 0 },
     // The clock and status icons in the column, margins included.
-    occlusions: [{ x: width - BAR, y: 0, width: BAR, height: 150 }],
+    occlusions: [{ x: width - BAR, y: 0, width: BAR, height: CLOCK_BOTTOM }],
     divisions: [],
   };
 }
 
+
 function TestNavigator(props: { initialRouteName: string; children: ReactNode }) {
   const { state, descriptors, NavigationContent } = useNavigationBuilder(StackRouter, props);
-  return (
-    <NavigationContent>{descriptors[state.routes[state.index].key].render()}</NavigationContent>
-  );
+  return <NavigationContent>{descriptors[state.routes[state.index].key].render()}</NavigationContent>;
 }
 // oxlint-disable-next-line typescript/no-explicit-any -- a test navigator needs no typed params.
 const Stack = createNavigatorFactory(TestNavigator as any)() as any;
@@ -88,10 +80,7 @@ function Screen({ label }: { label: string }) {
   const { top } = useSafeAreaInsets();
   return (
     <>
-      <Text
-        testID="screen"
-        dataSet={{ bar: barUse === "nothing" ? "no" : "yes", top: String(top) }}
-      >
+      <Text testID="screen" dataSet={{ bar: barUse === "nothing" ? "no" : "yes", top: String(top) }}>
         {label}
       </Text>
       <WindowChromeSafeArea placement="inline" testID="header-row" />
@@ -126,32 +115,19 @@ interface RenderOptions {
   providerKey?: string;
 }
 
-let panels = createSettledPanelStore({ target: "agent", revision: 0 });
-
-/** Paseo sets the settled panel once a slide has finished. */
-async function settle(target: "agent" | "agent-list") {
-  await act(async () => panels.setState({ target, revision: panels.getState().revision + 1 }));
-}
-
 async function render(options: RenderOptions = {}) {
   const { probe = true, compact = true, provider = true, providerKey = "a" } = options;
   const surface = (
-    <SettledPanelContext.Provider value={panels}>
-      <PortalProvider>
-        <WindowLayoutSurface compact={compact} style={fill}>
-          <Stack.Navigator initialRouteName="workspace">
-            <Stack.Screen
-              name="workspace"
-              component={Workspace}
-              initialParams={{ workspaceId: "w1" }}
-            />
-            <Stack.Screen name="new" component={NewWorkspace} />
-            <Stack.Screen name="settings" component={Settings} />
-          </Stack.Navigator>
-          {probe ? <WideChatProbe layout={{ compact, platform: "ios" }} /> : null}
-        </WindowLayoutSurface>
-      </PortalProvider>
-    </SettledPanelContext.Provider>
+    <PortalProvider>
+      <WindowLayoutSurface compact={compact} style={fill}>
+        <Stack.Navigator initialRouteName="workspace">
+          <Stack.Screen name="workspace" component={Workspace} initialParams={{ workspaceId: "w1" }} />
+          <Stack.Screen name="new" component={NewWorkspace} />
+          <Stack.Screen name="settings" component={Settings} />
+        </Stack.Navigator>
+        {probe ? <WideChatProbe layout={{ compact, platform: "ios" }} /> : null}
+      </WindowLayoutSurface>
+    </PortalProvider>
   );
   await act(async () =>
     root.render(
@@ -201,19 +177,19 @@ function style(testID: string) {
 }
 
 const top = String(TOP_BAR_Y);
-const NORMAL = {
-  padding: `${BAR}px`,
-  bar: "yes",
+const NORMAL = { padding: `${BAR}px`, bar: "yes", top, clear: "0px", gap: "0px" };
+// The workspace list starts below the clock: it leaves a gap from the top bar to CLOCK_BOTTOM.
+const WIDE = {
+  padding: "0px",
+  bar: "no",
   top,
-  clear: "0px",
-  gap: "0px",
+  clear: `${BAR}px`,
+  gap: `${CLOCK_BOTTOM - TOP_BAR_Y}px`,
 };
-const WIDE = { padding: "0px", bar: "no", top, clear: `${BAR}px`, gap: "0px" };
 
 afterEach(async () => {
   await act(async () => root.render(null));
   native.emit = null;
-  panels = createSettledPanelStore({ target: "agent", revision: 0 });
 });
 
 it("widens the compact workspace screen and restores the bar elsewhere", async () => {
@@ -235,16 +211,6 @@ it("widens the compact workspace screen and restores the bar elsewhere", async (
 
   // A fold or rotation publishes fresh native geometry with the bar again.
   await emit("trailing");
-  await expect.poll(layout).toEqual(WIDE);
-});
-
-it("gives the workspace list Paseo's layout once it has finished opening over a chat", async () => {
-  await render();
-  await emit("trailing");
-  await expect.poll(layout, { timeout: 5000 }).toEqual(WIDE);
-  await settle("agent-list");
-  await expect.poll(layout).toEqual(NORMAL);
-  await settle("agent");
   await expect.poll(layout).toEqual(WIDE);
 });
 
