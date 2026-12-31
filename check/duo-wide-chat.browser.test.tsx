@@ -178,14 +178,9 @@ function style(testID: string) {
 
 const top = String(TOP_BAR_Y);
 const NORMAL = { padding: `${BAR}px`, bar: "yes", top, clear: "0px", gap: "0px" };
-// The workspace list starts below the clock: it leaves a gap from the top bar to CLOCK_BOTTOM.
-const WIDE = {
-  padding: "0px",
-  bar: "no",
-  top,
-  clear: `${BAR}px`,
-  gap: `${CLOCK_BOTTOM - TOP_BAR_Y}px`,
-};
+// No gap above the workspace list: a gap that clears the clock was too big (see the TODO in
+// client/engine.ts), so its top buttons sit partly under the clock.
+const WIDE = { padding: "0px", bar: "no", top, clear: `${BAR}px`, gap: "0px" };
 
 afterEach(async () => {
   await act(async () => root.render(null));
@@ -212,6 +207,19 @@ it("widens the compact workspace screen and restores the bar elsewhere", async (
   // A fold or rotation publishes fresh native geometry with the bar again.
   await emit("trailing");
   await expect.poll(layout).toEqual(WIDE);
+});
+
+it("widens the chat again when the sidebar remounts after going back from Settings", async () => {
+  await render();
+  await emit("trailing");
+  await expect.poll(layout, { timeout: 5000 }).toEqual(WIDE);
+  await go("settings");
+  await render({ probe: false });
+  await expect.poll(layout).toMatchObject({ padding: `${BAR}px` });
+
+  await act(async () => navigation.goBack());
+  await render();
+  await expect.poll(layout, { timeout: 5000 }).toEqual(WIDE);
 });
 
 it("recovers on its own when Paseo rebuilds its layout", async () => {

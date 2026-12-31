@@ -5,7 +5,7 @@
 //   WindowLayoutContext, a few components below. On a chat the plugin publishes a copy that
 //   makes Paseo lay out as if the cover screen had no clock column: no vertical bar (buttons go
 //   in the header) and no right inset (Paseo pads every screen by it). The column becomes a top
-//   band instead, so headers stop short of the clock and the workspace list starts below it.
+//   band instead, so headers stop short of the clock.
 // - React Navigation's container tells us whether a chat (a workspace or New workspace) is
 //   showing. Other screens get the original geometry, so they keep using the clock column.
 //
@@ -38,6 +38,8 @@ export interface Geometry {
   divisions: unknown;
   /** Where a top bar rests. */
   topBar?: Rect | null;
+  /** System regions such as the clock and status icons. */
+  occlusions?: Rect[];
   /** The system insets: on the cover screen, the clock column on the right. */
   safeAreaInsets?: Insets | null;
 }
@@ -307,7 +309,11 @@ function reconcile() {
  * The geometry without the clock column. Beside a vertical bar with no system top inset, Paseo
  * starts the header at the top bar. Without a bar it does that only for a top band: a system top
  * below the top bar's start. The band ends where the column starts, and Paseo keeps headers
- * clear of everything past its end, and starts the workspace list below the clock.
+ * clear of everything past its end.
+ *
+ * TODO: Move the workspace list's top buttons left of the clock when Paseo supports it.
+ * In 0.23 the sidebar reserves the band's full height above the list. Keep the width for
+ * chat headers, but omit the height and adjacent occlusions to avoid that gap.
  */
 function withoutClockColumn(original: Geometry): Geometry {
   const next: Geometry = { ...original, verticalBarEdge: "none", verticalBar: null };
@@ -317,7 +323,10 @@ function withoutClockColumn(original: Geometry): Geometry {
   const bar = original.topBar;
   if (bar && insets.top === 0 && bar.y > 0) {
     const end = Math.min(bar.x + bar.width, original.bounds.width - insets.right);
-    next.topBar = { ...bar, width: end - bar.x };
+    next.topBar = { ...bar, width: end - bar.x, height: 0 };
+    next.occlusions = original.occlusions?.filter(
+      (frame) => frame.x + frame.width <= end || frame.y >= bar.y + bar.height,
+    );
     next.safeAreaInsets.top = bar.y + 1;
   }
   return next;
