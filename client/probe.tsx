@@ -1,10 +1,11 @@
 import type { PluginSidebarItemProps } from "@getpaseo/plugin/client";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import {
   attach,
   geometryChanged,
   giveUp,
+  insetSidebarControls,
   mountProbe,
   routeChanged,
   setCompact,
@@ -67,6 +68,7 @@ export function WideChatProbe({ layout }: Pick<PluginSidebarItemProps, "layout">
 
 function Watcher({ targets }: { targets: Targets }) {
   const geometry = useContext(targets.context);
+  useLayoutEffect(() => insetSidebarControls(geometry), [geometry]);
   useEffect(geometryChanged, [geometry]);
   useEffect(() => {
     const { navigation } = targets;

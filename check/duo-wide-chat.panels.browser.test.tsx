@@ -2,7 +2,8 @@
 // Opens and closes the workspace list with Paseo's own shell: the native viewport provider, the
 // shell layout solved from the panel store the way the app's AppShellLayoutProvider does it, the
 // mobile panels provider and its real slide, and the list as a MobilePanelOverlay with the
-// plugin's probe inside, like the phone sidebar. Only the native geometry probe is stubbed.
+// plugin's probe inside. For the header check we mount Paseo's PhoneListTopView and Plugins
+// group with stand-ins for the menus, plugin host and native view methods.
 // The list's width follows the geometry and Paseo slides it by that width, so the layout must
 // not change while the list is on screen. Needs Paseo 0.23 or later.
 import React, { act, useMemo, useRef, type ReactNode } from "react";
@@ -16,13 +17,17 @@ import {
 import { Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
+import { PhoneListTopView } from "@/components/sidebar/phone";
+import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
 import { useCloseAgentListGesture } from "@/mobile-panels/gestures";
 import { MobilePanelOverlay } from "@/mobile-panels/presentation";
 import { MobilePanelsProvider, useSettledMobilePanel } from "@/mobile-panels/provider";
 import { NativeViewportProviderView } from "@/shell-layout/native-viewport-provider";
 import { mobilePanelTargetToShellOverlay, ShellLayoutProvider } from "@/shell-layout/provider";
 import type { ShellIntent } from "@/shell-layout/types";
+import type { PluginSidebarNavItem } from "@/sidebar-nav";
 import { usePanelStore } from "@/stores/panel-store";
 import { selectPresentedMobilePanel } from "@/stores/panel-store/state";
 import { WindowLayoutSurface, useVerticalBarUse } from "@/window-layout";
@@ -30,6 +35,27 @@ import { WideChatProbe } from "./client/probe";
 
 vi.stubGlobal("React", React);
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+
+vi.mock(import("@/usage"), async (original) => ({
+  ...(await original()),
+  useUsageInSidebar: () => ({ inSidebar: false, setInSidebar: vi.fn() }),
+}));
+vi.mock(import("@/plugins/sidebar-items"), async (original) => ({
+  ...(await original()),
+  PluginSidebarItem: () => <WideChatProbe layout={{ compact: true, platform: "ios" }} />,
+}));
+vi.mock(import("@/components/sidebar/display-preferences/menu"), async (original) => ({
+  ...(await original()),
+  SidebarDisplayPreferencesMenu: () => <View style={{ width: 40 }} />,
+}));
+vi.mock(import("@/components/sidebar/phone/internal/floating-controls"), async (original) => ({
+  ...(await original()),
+  PhoneHostsButton: () => <View style={{ width: 40 }} />,
+}));
+
+beforeAll(async () => {
+  await page.viewport(458, 678);
+});
 
 const BAR = 84;
 const insets = { top: 0, left: 0, right: BAR, bottom: 0 };
@@ -44,15 +70,15 @@ function GeometryProbe(props: { onGeometryChange: (event: never) => void }) {
 }
 
 /** The geometry iOS reports on the Duo cover screen. */
-function geometry() {
+function geometry(right = BAR) {
   const { innerWidth: width, innerHeight: height } = window;
   return {
     bounds: { x: 0, y: 0, width, height },
     verticalBarEdge: "trailing",
     verticalBar: { x: width - 44, y: 100, width: 44, height: 300 },
     topBar: { x: 0, y: 26, width, height: 44 },
-    safeAreaInsets: { top: 0, left: 0, bottom: 0, right: BAR },
-    occlusions: [{ x: width - BAR, y: 0, width: BAR, height: 150 }],
+    safeAreaInsets: { top: 0, left: 0, bottom: 0, right },
+    occlusions: [{ x: width - right, y: 0, width: right, height: 150 }],
     divisions: [],
   };
 }
@@ -102,12 +128,42 @@ function Workspace() {
   );
 }
 
-function WorkspaceList() {
+const sidebarItem: PluginSidebarNavItem = {
+  kind: "plugin",
+  key: "wide-chat",
+  visible: true,
+  group: {
+    kind: "item",
+    key: "wide-chat",
+    pluginId: "duo-wide-chat",
+    contributionId: "wide-chat",
+    title: "Wide chat",
+    targets: [],
+  },
+};
+
+function WorkspaceList({ header }: { header: boolean }) {
   const { gesture } = useCloseAgentListGesture(true);
+  const inBar = useVerticalBarUse("leading") === "everything";
   return (
     <MobilePanelOverlay panel="agent-list" presentation="overlay" closeGesture={gesture}>
       <View style={fill}>
-        <WideChatProbe layout={{ compact: true, platform: "ios" }} />
+        {header ? (
+          <PhoneListTopView
+            controlsInVerticalBar={inBar}
+            plugins={[sidebarItem]}
+            actions={{
+              closeSidebar: vi.fn(),
+              onAddProject: vi.fn(),
+              onSettings: vi.fn(),
+              onAddHost: vi.fn(),
+              onManageHosts: vi.fn(),
+              onOpenHostSettings: vi.fn(),
+            }}
+          />
+        ) : (
+          <WideChatProbe layout={{ compact: true, platform: "ios" }} />
+        )}
       </View>
     </MobilePanelOverlay>
   );
@@ -133,7 +189,7 @@ document.body.appendChild(container);
 const root = createRoot(container);
 const initialPanels = usePanelStore.getState();
 
-async function render() {
+async function render({ header = false } = {}) {
   usePanelStore.setState({ mobilePanel: { target: "agent", revision: 0 } });
   await act(async () =>
     root.render(
@@ -152,7 +208,7 @@ async function render() {
                         initialParams={{ workspaceId: "w1" }}
                       />
                     </Stack.Navigator>
-                    <WorkspaceList />
+                    <WorkspaceList header={header} />
                   </WindowLayoutSurface>
                 </MobilePanelsProvider>
               </Shell>
@@ -162,18 +218,29 @@ async function render() {
       </GestureHandlerRootView>,
     ),
   );
+  if (header) {
+    // Fabric exposes the committed testID on the instance handle. React Native Web uses
+    // data-testid instead. Only the logo row needs the native style bridge.
+    const logo = container.querySelector<HTMLElement>('[data-testid="sidebar-phone-logo"]')!;
+    const row = logo.parentElement!;
+    Object.assign(row, {
+      setNativeProps({ style }: { style: { marginRight: number } }) {
+        row.style.marginRight = `${style.marginRight}px`;
+      },
+    });
+  }
   await act(async () => native.emit?.(geometry()));
 }
 
 /** "wide" when the chat has the full width and its buttons in the header; "duo" otherwise. */
-function layout() {
+function layout(stockPadding = BAR) {
   const screen = container.querySelector<HTMLElement>('[data-testid="screen"]');
   let padding = 0;
   for (let node = screen?.parentElement; node && node !== container; node = node.parentElement) {
     padding = Math.max(padding, parseFloat(getComputedStyle(node).paddingRight) || 0);
   }
   if (padding === 0 && screen?.dataset.bar === "no") return "wide";
-  if (padding === BAR && screen?.dataset.bar === "yes") return "duo";
+  if (padding === stockPadding && screen?.dataset.bar === "yes") return "duo";
   return `mixed: padding ${padding}, bar ${screen?.dataset.bar}`;
 }
 
@@ -192,6 +259,38 @@ afterEach(async () => {
 });
 
 const lastSettle = () => atSettle.at(-1);
+
+it("keeps the sidebar controls left of the clock without narrowing the list", async () => {
+  await render({ header: true });
+  await expect.poll(layout, { timeout: 5000 }).toBe("wide");
+  await panels(() => usePanelStore.getState().showMobileAgentList());
+  await expect.poll(lastSettle, SETTLED).toBe("agent-list: wide");
+  const logo = container.querySelector<HTMLElement>('[data-testid="sidebar-phone-logo"]')!;
+  // Paseo replaces the capsule when it receives a new native layout.
+  const controls = () =>
+    container.querySelector('[data-testid="sidebar-phone-top-capsule"]')?.getBoundingClientRect();
+  const row = logo.parentElement!;
+  const list = row.parentElement!;
+  const { left, top } = logo.getBoundingClientRect();
+  const width = list.getBoundingClientRect().width;
+  expect(width).toBe(window.innerWidth);
+  const right = controls()!.right;
+  expect(right).toBeLessThanOrEqual(list.getBoundingClientRect().right - BAR);
+  expect(controls()!.left).toBeGreaterThan(logo.getBoundingClientRect().right);
+
+  await act(async () => native.emit?.(geometry(BAR + 12)));
+  await expect.poll(() => controls()?.right).toBe(right - 12);
+  expect(list.getBoundingClientRect().width).toBe(width);
+  expect(logo.getBoundingClientRect()).toMatchObject({ left, top });
+
+  await act(async () => useSidebarCollapsedSectionsStore.setState({ collapsedPlugins: true }));
+  await expect.poll(() => layout(BAR + 12)).toBe("duo");
+  expect(getComputedStyle(row).marginRight).toBe("0px");
+  await act(async () => useSidebarCollapsedSectionsStore.setState({ collapsedPlugins: false }));
+  await expect.poll(layout).toBe("wide");
+  expect(logo.getBoundingClientRect().left).toBe(left);
+  expect(getComputedStyle(row).marginRight).toBe(`${BAR + 12}px`);
+});
 
 it("keeps the chat and the list wide while the list opens and closes", async () => {
   await render();

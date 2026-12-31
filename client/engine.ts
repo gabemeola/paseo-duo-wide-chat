@@ -57,7 +57,7 @@ export interface Navigation {
 interface Fiber {
   return: Fiber | null;
   type: unknown;
-  memoizedProps: { value?: unknown } | null;
+  memoizedProps: { value?: unknown; testID?: string; "data-testid"?: string } | null;
   memoizedState: Hook | null;
 }
 
@@ -311,7 +311,6 @@ function reconcile() {
  * below the top bar's start. The band ends where the column starts, and Paseo keeps headers
  * clear of everything past its end.
  *
- * TODO: Move the workspace list's top buttons left of the clock when Paseo supports it.
  * In 0.23 the sidebar reserves the band's full height above the list. Keep the width for
  * chat headers, but omit the height and adjacent occlusions to avoid that gap.
  */
@@ -330,6 +329,50 @@ function withoutClockColumn(original: Geometry): Geometry {
     next.safeAreaInsets.top = bar.y + 1;
   }
   return next;
+}
+
+// React Native 0.86 exposes these view relationships on native refs. The plugin SDK's
+// React Native types predate them.
+interface NativeView {
+  parentElement?: NativeView | null;
+  firstElementChild?: NativeView | null;
+  lastElementChild?: NativeView | null;
+  setNativeProps?(props: { style: { marginRight: number } }): void;
+}
+
+function viewId(view: NativeView | null | undefined) {
+  const props = fiberOf(view)?.memoizedProps;
+  return props?.testID ?? props?.["data-testid"];
+}
+
+/** PhoneListTopView puts the logo and controls in its first row, above the Plugins group. */
+function sidebarHeader(view: NativeView | null) {
+  for (let depth = 0; view && depth < 16; depth++, view = view.parentElement ?? null) {
+    const row = view.firstElementChild?.firstElementChild;
+    if (
+      viewId(row?.firstElementChild) === "sidebar-phone-logo" &&
+      viewId(row?.lastElementChild) === "sidebar-phone-top-capsule"
+    ) {
+      return row;
+    }
+  }
+}
+
+/** Give just the logo row the same clearance as the chat header. */
+export function insetSidebarControls(geometry: Geometry | null) {
+  if (!geometry?.topBar || !withoutBar.has(geometry)) return;
+  const { x, width } = geometry.topBar;
+  const marginRight = Math.ceil(geometry.bounds.width - x - width);
+  if (!(marginRight > 0 && marginRight < geometry.bounds.width)) return;
+
+  let restore: (() => void) | undefined;
+  guard(() => {
+    const row = sidebarHeader(probeNode as NativeView | null);
+    if (!row?.setNativeProps) return;
+    row.setNativeProps({ style: { marginRight } });
+    restore = () => row.setNativeProps?.({ style: { marginRight: 0 } });
+  });
+  return restore;
 }
 
 /** A probe mounted. Starts the engine afresh, so hiding and showing the item retries after a stop. */
