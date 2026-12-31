@@ -12,7 +12,7 @@ Since Paseo v0.16.0, the cover screen keeps a column on the right for the iOS cl
 - The chat and composer use the full width. The composer goes from 349 to 433 points wide.
 - The clock overlaps the top-right corner of the chat.
 
-Only the chat and New workspace screens change, and their headers stop short of the clock and camera. The workspace list keeps Paseo's iPhone Duo layout, switching once it has finished sliding open and back once it has finished closing. Settings and other screens keep Paseo's iPhone Duo layout, with their buttons in the clock column. Unfolded layouts stay as they are.
+Only the chat and New workspace screens change, and their headers stop short of the clock and camera. The workspace list keeps Paseo's iPhone Duo layout. It switches as the list starts opening and back once it has finished closing. Settings and other screens keep Paseo's iPhone Duo layout, with their buttons in the clock column. Unfolded layouts stay as they are.
 
 ## Screenshots
 
@@ -63,7 +63,7 @@ Paseo has no plugin API for this, so the plugin reaches into React's tree. Some 
 2. From that item's view, it walks up React's tree to:
    - the component that holds the window geometry iOS reports, in `useState`. It's a few levels above `WindowLayoutContext`: `AtomicNativeViewportProvider` in Paseo 0.21, `WindowLayoutProvider` in 0.19;
    - React Navigation's container, which says which screen is showing.
-3. On a workspace or New workspace screen in a compact layout, it sets that state to a copy of the geometry without the trailing vertical bar and with no right safe-area inset, keeping the top inset Paseo chose. Paseo then lays out as if iOS reported no bar. From 0.23 it also shortens the top bar to end where the clock column starts and reports a system top just below it, so Paseo sees a top band and keeps headers clear of the column, as on the unfolded screen. The band has no height and the column's occlusions are left out, because the phone sidebar leaves a gap that tall below it. On any other screen it sets the original back, and also while the workspace list is open (Paseo's settled panel store says `agent-list`, from 0.23). That store changes only once a slide has finished, so the layout never switches mid-slide.
+3. On a workspace or New workspace screen in a compact layout, it sets that state to a copy of the geometry without the trailing vertical bar and with no right safe-area inset, keeping the top inset Paseo chose. Paseo then lays out as if iOS reported no bar. From 0.23 it also shortens the top bar to end where the clock column starts and reports a system top just below it, so Paseo sees a top band and keeps headers clear of the column, as on the unfolded screen. The band has no height and the column's occlusions are left out, because the phone sidebar leaves a gap that tall below it. On any other screen it sets the original back, and also while the workspace list is open (Paseo's settled panel store says `agent-list`, from 0.23). It switches as the list starts opening (Paseo's opening panel store says `agent-list`), while the list is still off screen, and back once the list has finished closing. Changing the list's width while it's on screen shifts it sideways for a moment.
 
 The plugin stops when:
 

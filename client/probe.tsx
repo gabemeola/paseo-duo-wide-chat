@@ -6,6 +6,7 @@ import {
   geometryChanged,
   giveUp,
   mountProbe,
+  panelOpening,
   panelSettled,
   routeChanged,
   setCompact,
@@ -87,6 +88,12 @@ function Watcher({ targets }: { targets: Targets }) {
     if (!panels) return undefined;
     panelSettled(panels);
     return panels.subscribe(() => panelSettled(panels));
+  }, [targets]);
+  useEffect(() => {
+    const { opening } = targets;
+    if (!opening) return undefined;
+    panelOpening(opening);
+    return opening.subscribe(() => panelOpening(opening));
   }, [targets]);
   return null;
 }

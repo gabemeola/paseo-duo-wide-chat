@@ -4,7 +4,7 @@
 // mobile panels provider and its real slide, and the list as a MobilePanelOverlay with the
 // plugin's probe inside, like the phone sidebar. Only the native geometry probe is stubbed.
 // Needs Paseo 0.23 or later.
-import React, { act, useMemo, type ReactNode } from "react";
+import React, { act, useMemo, useRef, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
   NavigationContainer,
@@ -18,7 +18,7 @@ import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { afterEach, expect, it, vi } from "vitest";
 import { useCloseAgentListGesture } from "@/mobile-panels/gestures";
 import { MobilePanelOverlay } from "@/mobile-panels/presentation";
-import { MobilePanelsProvider } from "@/mobile-panels/provider";
+import { MobilePanelsProvider, useSettledMobilePanel } from "@/mobile-panels/provider";
 import { NativeViewportProviderView } from "@/shell-layout/native-viewport-provider";
 import { mobilePanelTargetToShellOverlay, ShellLayoutProvider } from "@/shell-layout/provider";
 import type { ShellIntent } from "@/shell-layout/types";
@@ -112,6 +112,20 @@ function WorkspaceList() {
   );
 }
 
+/** The layout on screen just before each slide finished, as "<settled panel>: <layout>". */
+const atSettle: string[] = [];
+
+function SettleRecorder() {
+  const { target } = useSettledMobilePanel();
+  const last = useRef(target);
+  if (target !== last.current) {
+    last.current = target;
+    // Rendering, so the DOM still shows the last commit: the screen before Paseo settled.
+    atSettle.push(`${target}: ${layout()}`);
+  }
+  return null;
+}
+
 const container = document.createElement("div");
 container.style.height = "100vh";
 document.body.appendChild(container);
@@ -128,6 +142,7 @@ async function render() {
             <NativeViewportProviderView probeComponent={GeometryProbe}>
               <Shell>
                 <MobilePanelsProvider>
+                  <SettleRecorder />
                   <WindowLayoutSurface compact style={fill}>
                     <Stack.Navigator initialRouteName="workspace">
                       <Stack.Screen
@@ -172,19 +187,25 @@ afterEach(async () => {
   await act(async () => root.render(null));
   native.emit = null;
   usePanelStore.setState(initialPanels, true);
+  atSettle.length = 0;
 });
 
-it("keeps the chat wide until the list has opened, and widens it again once it has closed", async () => {
+const lastSettle = () => atSettle.at(-1);
+
+it("slides the list in with Paseo's layout, and widens the chat once the list has closed", async () => {
   await render();
   await expect.poll(layout, { timeout: 5000 }).toBe("wide");
 
   for (let round = 0; round < 2; round += 1) {
     await panels(() => usePanelStore.getState().showMobileAgentList());
-    expect(layout()).toBe("wide");
-    await expect.poll(layout, SETTLED).toBe("duo");
+    // Switched as the list started opening, so nothing changes once it's open.
+    await expect.poll(lastSettle, SETTLED).toBe("agent-list: duo");
+    expect(layout()).toBe("duo");
 
     await panels(() => usePanelStore.getState().showMobileAgent());
     expect(layout()).toBe("duo");
+    // Still Paseo's layout until the list has slid away.
+    await expect.poll(lastSettle, SETTLED).toBe("agent: duo");
     await expect.poll(layout, SETTLED).toBe("wide");
   }
 });
@@ -195,8 +216,9 @@ it("widens the chat after picking a workspace from the list", async () => {
 
   for (let round = 0; round < 2; round += 1) {
     await panels(() => usePanelStore.getState().showMobileAgentList());
-    await expect.poll(layout, SETTLED).toBe("duo");
+    await expect.poll(lastSettle, SETTLED).toBe("agent-list: duo");
     await panels(() => usePanelStore.getState().closeWorkspaceSidebar());
+    await expect.poll(lastSettle, SETTLED).toBe("agent: duo");
     await expect.poll(layout, SETTLED).toBe("wide");
   }
 });

@@ -11,10 +11,11 @@
 //   top band, so headers stop short of the clock and camera like they do on the inner screen.
 // - React Navigation's container tells us whether a chat (a workspace or New workspace) is
 //   showing. Other screens get the original geometry, so they keep using the bar.
-// - From 0.23, Paseo's settled panel store says which phone panel has finished sliding in. The
-//   workspace list gets the original geometry too, switched only once it's fully open and back
-//   once it's fully closed: the panel's width follows the geometry, so switching mid-slide made
-//   it jump.
+// - From 0.23, Paseo's mobile panel stores say which phone panel is opening and which has
+//   finished sliding in. The workspace list gets the original geometry too. It switches as the
+//   list starts opening, while the list is still off screen, and back once it has fully closed:
+//   the list's width follows the geometry, and changing it while the list is on screen shifts
+//   the list sideways for a moment.
 //
 // Every step can fail on a future Paseo or React Native release. When one does, the engine
 // restores the original geometry, stops, and reports why on the status screen.
@@ -58,11 +59,16 @@ interface Route {
   params?: Record<string, unknown>;
 }
 
-/** Paseo's settled mobile panel store (0.23+), a zustand store. */
-export interface PanelStore {
-  getState(): { target?: unknown };
+/** A zustand store, as Paseo's mobile panel stores are (0.23+). */
+export interface Store<State = unknown> {
+  getState(): State;
   subscribe(listener: () => void): () => void;
 }
+
+/** Which phone panel has finished sliding in. */
+export type PanelStore = Store<{ target?: unknown }>;
+/** Which phone panel is opening or open: set as a swipe or slide starts. */
+export type OpeningStore = Store<unknown>;
 
 export interface Navigation {
   getCurrentRoute(): Route | undefined;
@@ -95,6 +101,7 @@ export interface Targets {
   navigation: Navigation;
   viewport: Context<Viewport | null> | null;
   panels: PanelStore | null;
+  opening: OpeningStore | null;
 }
 
 /**
@@ -124,6 +131,10 @@ let compact = false;
 let onChat = false;
 /** The workspace list has finished sliding in. */
 let listOpen = false;
+/** The workspace list has started opening. */
+let listOpening = false;
+/** The workspace list has finished opening and hasn't finished closing. */
+let listSettled = false;
 /** What the engine saw on the last chat, for the status screen. */
 let lastChat: string | null = null;
 /** The settled panel Paseo last reported, for the status screen. */
@@ -180,14 +191,23 @@ function isViewport(value: unknown): value is Viewport {
   );
 }
 
-function isPanelStore(value: unknown): value is PanelStore {
+function isStore(value: unknown): value is Store {
   if (typeof value !== "object" || value === null) return false;
-  const candidate = value as Partial<PanelStore>;
-  if (typeof candidate.getState !== "function" || typeof candidate.subscribe !== "function") {
-    return false;
-  }
-  const state: unknown = candidate.getState();
+  const candidate = value as Partial<Store>;
+  return typeof candidate.getState === "function" && typeof candidate.subscribe === "function";
+}
+
+function isPanelStore(value: unknown): value is PanelStore {
+  if (!isStore(value)) return false;
+  const state = value.getState();
   return typeof state === "object" && state !== null && "target" in state && "revision" in state;
+}
+
+/** The opening panel store holds a panel name, or null while every panel is closed. */
+function isOpeningStore(value: unknown): value is OpeningStore {
+  if (!isStore(value)) return false;
+  const state = value.getState();
+  return state === null || typeof state === "string";
 }
 
 function isNavigation(value: unknown): value is Navigation {
@@ -246,7 +266,7 @@ function hookList(node: Fiber): Hook | null {
     : null;
 }
 
-type GeometryState = Omit<Targets, "navigation" | "viewport" | "panels">;
+type GeometryState = Omit<Targets, "navigation" | "viewport" | "panels" | "opening">;
 
 /** Walks to the root: the navigation container sits near it, above everything else. */
 function findTargets(fiber: Fiber | null): Targets | null {
@@ -254,14 +274,21 @@ function findTargets(fiber: Fiber | null): Targets | null {
   let navigation: Navigation | null = null;
   let viewport: Context<Viewport | null> | null = null;
   let panels: PanelStore | null = null;
-  for (let node = fiber; node; node = node.return) {
+  let opening: OpeningStore | null = null;
+  let below: Fiber | null = null;
+  for (let node = fiber; node; below = node, node = node.return) {
     const value = node.memoizedProps?.value;
     if (!navigation && isNavigation(value)) navigation = value;
     if (!geometry && isGeometry(value)) geometry = findGeometryState(node);
     if (!viewport && isViewport(value)) viewport = node.type as Context<Viewport | null>;
-    if (!panels && isPanelStore(value)) panels = value;
+    if (!panels && isPanelStore(value)) {
+      panels = value;
+      // Paseo provides the opening panel store directly inside the settled one.
+      const inner = below?.memoizedProps?.value;
+      if (isOpeningStore(inner)) opening = inner;
+    }
   }
-  return geometry && navigation ? { ...geometry, navigation, viewport, panels } : null;
+  return geometry && navigation ? { ...geometry, navigation, viewport, panels, opening } : null;
 }
 
 function stop(reason: string) {
@@ -306,7 +333,8 @@ function refreshTargets(): boolean {
     found &&
     found.queue === targets.queue &&
     found.navigation === targets.navigation &&
-    found.panels === targets.panels;
+    found.panels === targets.panels &&
+    found.opening === targets.opening;
   if (!found || same) {
     return false;
   }
@@ -352,7 +380,7 @@ function reconcile() {
     lastChat = [
       `compact ${compact ? "yes" : "no"}`,
       `bar ${original.verticalBarEdge} (${bar})`,
-      `list ${listOpen ? "open" : "closed"} (settled ${String(settledTarget)})`,
+      `list ${listOpen ? "open" : "closed"} (opening ${listOpening ? "yes" : "no"}, settled ${String(settledTarget)})`,
       `wide ${wanted ? "yes" : "no"}`,
     ].join(", ");
   }
@@ -402,7 +430,7 @@ export function unmountProbe() {
   if (probes > 0) return;
   guard(() => {
     onChat = false;
-    listOpen = false;
+    listOpen = listOpening = listSettled = false;
     reconcile();
   });
   targets = null;
@@ -423,7 +451,8 @@ export function attach(node: unknown): Targets | null {
 }
 
 export function giveUp() {
-  if (!targets) stop("Couldn't find Paseo's window layout. This Paseo version probably changed how it works.");
+  if (!targets)
+    stop("Couldn't find Paseo's window layout. This Paseo version probably changed how it works.");
 }
 
 export function setCompact(value: boolean) {
@@ -458,7 +487,17 @@ export function viewportChanged(viewport: Viewport | null) {
 export function panelSettled(panels: PanelStore) {
   guard(() => {
     settledTarget = panels.getState().target;
-    listOpen = settledTarget === "agent-list";
+    listSettled = settledTarget === "agent-list";
+    listOpen = listOpening || listSettled;
+    reconcile();
+  });
+}
+
+/** Paseo's opening panel changed: "agent-list" from the moment the workspace list starts opening. */
+export function panelOpening(opening: OpeningStore) {
+  guard(() => {
+    listOpening = opening.getState() === "agent-list";
+    listOpen = listOpening || listSettled;
     reconcile();
   });
 }
